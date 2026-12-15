@@ -1,2 +1,8 @@
 # The last health check stays on this computer
 checkup/
+
+# The plan's history, for undoing changes, stays on this computer
+history/
+
+# How many tokens each goal used, counted on this computer
+cost/
