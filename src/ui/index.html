@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Wallmap</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/fonts.css" />
+    <style>
+      :root {
+        --bg: #FAF7F0; --canvas: #F6F2E9; --surface: #FFFDF8; --surface-2: #F0EBDF; --border: #E4DDCE; --border-strong: #D5CCB8;
+        --text: #16192B; --muted: #5B5C6B; --primary: #1F2A4A; --on-primary: #FAF7F0; --ring: #3C5A99; --gold: #A5792A; --danger: #B02F2F;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12141C; --canvas: #0E1017; --surface: #181B25; --surface-2: #222633; --border: #2A2E3C; --border-strong: #363B4D;
+          --text: #F4EFE3; --muted: #A5A69F; --primary: #C9D3EE; --on-primary: #12141C; --ring: #7B97D6; --gold: #DDB867; --danger: #E27676;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 400 15px/1.45 Figtree, system-ui, sans-serif; overflow: hidden; }
+      header { flex: none; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg); }
+      h1 { margin: 0; font: 600 26px/1.15 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45vw; }
+      #counts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .spacer { flex: 1; }
+      .btn { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 500 13px Figtree, system-ui, sans-serif; cursor: pointer; transition: background 160ms var(--ease); white-space: nowrap; }
+      .btn:hover:not(:disabled) { background: var(--surface-2); }
+      .btn:disabled { opacity: 0.4; cursor: default; }
+      .btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      .btn.primary:hover:not(:disabled) { background: var(--primary); opacity: 0.9; }
+      .btn:focus-visible, input:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
+      input[type="text"] { height: 36px; padding: 4px 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 15px Figtree, system-ui, sans-serif; }
+      input[type="text"]:focus { border-color: var(--ring); outline: none; }
+      #live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+      #live i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
+      #live.on i { background: #2F6F52; }
+      #stage { position: relative; flex: 1; min-height: 0; background: var(--canvas); }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
+      #tools { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); }
+      #tools .btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
+      #tools .sep { width: 1px; background: var(--border); margin: 2px 2px; }
+      #tools label.btn { display: inline-flex; align-items: center; gap: 6px; }
+      #tools input[type="color"] { width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
+      #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; width: min(560px, calc(100% - 24px)); padding: 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); }
+      #bar input { flex: 1; min-width: 0; }
+      #hint { position: absolute; left: 14px; bottom: 14px; max-width: 260px; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
+      @media (max-width: 1100px) { #hint { display: none; } }
+      #editor { position: absolute; display: none; z-index: 5; margin: 0; padding: 2px 8px; border-radius: 10px; border: 1.5px solid var(--ring); background: var(--surface); color: var(--text); font: 600 18px "Cormorant Garamond", Georgia, serif; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.18); }
+      #toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; max-width: min(520px, 90%); padding: 8px 14px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; display: none; }
+      #toast.error { background: var(--danger); color: #fff; }
+      #drop { position: absolute; inset: 10px; border: 2px dashed var(--ring); border-radius: 18px; display: none; align-items: center; justify-content: center; font: 600 24px "Cormorant Garamond", Georgia, serif; color: var(--ring); background: color-mix(in srgb, var(--canvas) 70%, transparent); pointer-events: none; }
+      #home { position: absolute; inset: 0; overflow: auto; background: var(--bg); display: none; }
+      #home .page { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+      #home h2 { margin: 0 0 4px; font: 600 40px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.015em; }
+      #home .lead { margin: 0 0 28px; color: var(--muted); }
+      #home h3 { margin: 30px 0 8px; font: 600 11px Figtree, sans-serif; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+      #home .row { display: flex; gap: 8px; }
+      #home .row input { flex: 1; }
+      #home .boards { display: flex; flex-direction: column; gap: 8px; }
+      #home .board { display: flex; flex-direction: column; text-align: left; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; transition: border-color 160ms var(--ease); }
+      #home .board:hover { border-color: var(--border-strong); }
+      #home .board b { font: 600 20px "Cormorant Garamond", Georgia, serif; }
+      #home .board span { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #home .none { color: var(--muted); font-size: 14px; }
+      #home .err { color: var(--danger); font-size: 13px; margin-top: 8px; min-height: 18px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Wallmap</h1>
+      <span id="counts"></span>
+      <span class="spacer"></span>
+      <span id="live" title="Updates live when the CLI or an AI changes this Board"><i></i><span>live</span></span>
+      <button class="btn" id="homeBtn" type="button">Boards</button>
+    </header>
+    <div id="stage">
+      <canvas id="view" tabindex="0" aria-label="Board"></canvas>
+      <div id="tools" hidden></div>
+      <div id="hint">Drag to pan, wheel to zoom. Shift-drag selects. Double-click to add or edit a Caption. Drag from an Image's edge dot to another Image to draw a Link.</div>
+      <div id="bar"><input id="quick" type="text" placeholder="Type a Caption and press Enter to add a Placeholder Image" autocomplete="off" /><button class="btn primary" id="quickAdd" type="button">Add</button><label class="btn" for="pick">Pictures…</label><input id="pick" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /></div>
+      <input id="editor" type="text" autocomplete="off" />
+      <div id="toast" role="status"></div>
+      <div id="drop">Drop pictures here</div>
+      <section id="home"></section>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
