@@ -8,6 +8,8 @@ import { exportCanvas, importCanvas } from "./canvas.js";
 import { pictureFromFile, pictureFromUrl, PictureError, type Picture } from "./images/source.js";
 import { boardPathFor, boardsFolder, latestBoard, recentBoards, rememberBoard } from "./recent.js";
 import { runOpen, runServe, ServerUsageError } from "./server/commands.js";
+import { runSettings, SettingsUsageError } from "./settings/cli.js";
+import { SettingsError } from "./settings/spec.js";
 import { VERSION } from "./version.js";
 
 export interface Io {
@@ -43,6 +45,8 @@ Usage: wallmap <command> [options]   (each command takes --board <file>; without
   stack create <name> <image>... | add <stack> <image>... | remove <image>... | delete <stack>
         | fan <stack> | gather <stack> | top <stack> <image> | rename <stack> <name> | list
                                              Stacks: piles of Images that move as one
+  settings [get <key> | set <key> <value> | reset] [--personal | --this-board]
+                                             Your settings (theme, folder, captions...) or this Board's (name, description, colours, Links)
   undo | redo                                Undo the last Change, or put it back
   history [--limit <n>]                      Recent Changes and who made them
   export-canvas <file.canvas>                Write the Board as JSON Canvas 1.0 (pictures go in a folder beside it)
@@ -70,6 +74,8 @@ const OPTIONS = {
   limit: { type: "string" },
   port: { type: "string" },
   json: { type: "boolean" },
+  personal: { type: "boolean" },
+  "this-board": { type: "boolean" },
   fit: { type: "boolean" },
   stop: { type: "boolean" },
   "no-browser": { type: "boolean" },
@@ -116,9 +122,9 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
   try {
     return await dispatch(argv, io);
   } catch (error) {
-    if (error instanceof UsageError || error instanceof BoardError || error instanceof BoardFileError || error instanceof PictureError || error instanceof ServerUsageError) {
+    if (error instanceof UsageError || error instanceof SettingsUsageError || error instanceof SettingsError || error instanceof BoardError || error instanceof BoardFileError || error instanceof PictureError || error instanceof ServerUsageError) {
       io.err(`${error.message}\n`);
-      return error instanceof UsageError ? 2 : 1;
+      return error instanceof UsageError || error instanceof SettingsUsageError ? 2 : 1;
     }
     if (error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS")) {
       io.err(`${error.message.split(". ")[0]}. See: wallmap --help\n`);
@@ -173,6 +179,16 @@ async function dispatch(argv: string[], io: Io): Promise<number> {
   if (command === "mcp") {
     const { runMcp } = await import("./mcp/run.js");
     await runMcp(o.board, io.env);
+    return 0;
+  }
+
+  if (command === "settings") {
+    const openBoard = (): Board => {
+      const path = o.board ? resolve(o.board) : latestBoard(io.env);
+      if (!path) throw new UsageError("No Board to work on. Make one with: wallmap new <name>");
+      return Board.open(path, "cli");
+    };
+    runSettings(rest, { personal: !!o.personal, thisBoard: !!o["this-board"] }, io.env, openBoard, (t) => io.out(t));
     return 0;
   }
 

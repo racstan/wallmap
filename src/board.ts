@@ -4,6 +4,7 @@ import { BoardFile, BoardFileError, type Actor } from "./store/boardFile.js";
 import { canRedo, canUndo, listChanges, redo as redoChange, undo as undoChange, type ChangeInfo } from "./history.js";
 import { parseColour } from "./model/colour.js";
 import type { Picture } from "./images/source.js";
+import { BOARD, checkValue, defaults, isPersonalKey, SettingsError, type SettingValue } from "./settings/spec.js";
 
 export class BoardError extends Error {}
 
@@ -45,9 +46,19 @@ export interface PictureInfo {
   height: number;
 }
 
+/** The Board's own settings (docs/architecture/settings.md); stored in the file, changed as Changes. */
+export interface BoardSettings {
+  name: string;
+  description: string;
+  /** "auto", or one #RRGGBB colour for every Placeholder Image without a colour of its own. */
+  placeholderPalette: string;
+  drawLinks: boolean;
+}
+
 /** What the dashboard draws from. */
 export interface Scene {
   name: string;
+  settings: BoardSettings;
   changeId: number;
   images: (Image & { pw: number; ph: number })[];
   links: Link[];
@@ -169,6 +180,7 @@ export class Board {
     });
     return {
       name: this.name,
+      settings: this.settings(),
       changeId: this.file.one<{ id: number | null }>("SELECT MAX(id) AS id FROM changes")?.id ?? 0,
       images,
       links: this.links(),
@@ -469,6 +481,61 @@ export class Board {
       if (row) w.update("meta", row.id, { value: name.trim() });
       else w.insert("meta", { key: "name", value: name.trim() });
     });
+  }
+
+  /** The Board's settings: what is stored, else the defaults. */
+  settings(): BoardSettings {
+    const out: Record<string, SettingValue> = { ...defaults(BOARD), name: this.name };
+    for (const key of Object.keys(BOARD)) {
+      if (key === "name") continue;
+      const raw = this.file.meta(`s_${key}`);
+      if (raw === undefined) continue;
+      try {
+        out[key] = checkValue(BOARD, key, JSON.parse(raw));
+      } catch {
+        // a stored value that no longer fits means the default
+      }
+    }
+    return out as unknown as BoardSettings;
+  }
+
+  /** Changes some Board settings as ONE Change (values checked first, all or none). An AI may call this; personal settings are refused. */
+  setSettings(patch: Record<string, unknown>): BoardSettings {
+    const checked: Record<string, SettingValue> = {};
+    for (const [key, value] of Object.entries(patch)) {
+      if (isPersonalKey(key)) throw new BoardError(`"${key}" is a personal setting. Only the person using Wallmap can change it (Settings in the page, or wallmap settings --personal).`);
+      try {
+        checked[key] = checkValue(BOARD, key, value);
+      } catch (error) {
+        if (error instanceof SettingsError) throw new BoardError(error.message);
+        throw error;
+      }
+    }
+    if (checked.name !== undefined && !String(checked.name).trim()) throw new BoardError("A Board needs a name.");
+    const keys = Object.keys(checked);
+    if (keys.length === 0) throw new BoardError("Give at least one setting.");
+    const now = this.settings();
+    const changed = keys.filter((k) => (now as unknown as Record<string, SettingValue>)[k] !== checked[k]);
+    if (changed.length === 0) return now;
+    this.file.change(this.actor, `Changed Board settings: ${changed.join(", ")}`, (w) => {
+      for (const key of changed) this.putMeta(w, key === "name" ? "name" : `s_${key}`, key === "name" ? String(checked[key]) : JSON.stringify(checked[key]));
+    });
+    return this.settings();
+  }
+
+  /** Puts the Board's settings back to the defaults, as one Change (the name stays). */
+  resetSettings(): BoardSettings {
+    const rows = this.file.all<{ id: number }>("SELECT id FROM meta WHERE key LIKE 's\\_%' ESCAPE '\\'");
+    this.file.change(this.actor, "Put the Board's settings back to the defaults", (w) => {
+      for (const r of rows) w.delete("meta", r.id);
+    });
+    return this.settings();
+  }
+
+  private putMeta(w: import("./store/boardFile.js").Writer, key: string, value: string): void {
+    const row = this.file.one<{ id: number }>("SELECT id FROM meta WHERE key = ?", key);
+    if (row) w.update("meta", row.id, { value });
+    else w.insert("meta", { key, value });
   }
 
   /** Runs several writes as ONE Change (one undo takes them all back). */

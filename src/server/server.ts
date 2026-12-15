@@ -2,15 +2,19 @@
 // dist/ui, the Board as JSON, server-sent events when the Board changes, and the writes the page makes
 // (all through the same ops the MCP server uses, recorded as Changes by "dashboard").
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Board, BoardError, BoardFileError } from "../board.js";
+import { importCanvas } from "../canvas.js";
 import { opObject, runOps } from "../ops.js";
 import { PictureError, pictureFromBytes } from "../images/source.js";
-import { boardPathFor, boardsFolder, recentEntries, rememberBoard } from "../recent.js";
+import { boardPathFor, boardsFolder, defaultBoardsFolder, recentEntries, rememberBoard } from "../recent.js";
+import { personalSettings, personalStamp, resetPersonal, setPersonal } from "../settings/personal.js";
+import { BOARD, PERSONAL, SettingsError } from "../settings/spec.js";
 import { BUILD } from "../version.js";
 import * as z from "zod";
 
@@ -64,6 +68,7 @@ export function isLocalHost(host: string | undefined): boolean {
   return ["localhost", "127.0.0.1", "[::1]"].includes(name.toLowerCase());
 }
 
+const settingsBody = z.object({ patch: z.record(z.string(), z.unknown()).optional(), reset: z.boolean().optional() });
 const opsBody = z.object({ ops: z.array(opObject).min(1).max(2000), summary: z.string().optional() });
 
 export async function startServer(options: ServeOptions): Promise<RunningServer> {
@@ -75,6 +80,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   let dataVersion: { get(): unknown } | undefined;
   let lastData: unknown;
   let lastChange = 0;
+  let lastStamp = personalStamp(env);
   const clients = new Set<ServerResponse>();
   const origins: string[] = [];
   let server!: Server;
@@ -96,8 +102,13 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     const data = `event: change\ndata: ${JSON.stringify({ board: board?.path ?? "", key: boardKey })}\n\n`;
     for (const c of clients) c.write(data);
   };
-  /** Another process (the CLI, MCP) may have written: compare SQLite's data_version. */
+  const announceSettings = () => {
+    lastStamp = personalStamp(env);
+    for (const c of clients) c.write(`event: settings\ndata: ${JSON.stringify({ stamp: lastStamp })}\n\n`);
+  };
+  /** Another process (the CLI, MCP) may have written: compare SQLite's data_version, and the personal settings file's stamp. */
   const poll = () => {
+    if (personalStamp(env) !== lastStamp) announceSettings();
     if (!board || !dataVersion) return;
     try {
       const now = dataVersion.get();
@@ -160,13 +171,21 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         return basename(path).replace(/\.wallmap$/i, "");
       }
     };
-    const recent = recentEntries(env).filter((e) => existsSync(e.path)).map((e) => ({ path: e.path, name: nameOf(e.path), at: e.at ?? null }));
-    const seen = new Set(recent.map((r) => r.path.toLowerCase()));
-    const inFolder = existsSync(folder)
-      ? readdirSync(folder).filter((f) => /\.wallmap$/i.test(f)).map((f) => resolve(folder, f)).filter((p) => !seen.has(p.toLowerCase())).map((p) => ({ path: p, name: nameOf(p), at: null }))
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    const recent = recentEntries(env).map((e) => {
+      const exists = existsSync(e.path);
+      return { path: e.path, name: exists ? nameOf(e.path) : basename(e.path).replace(/\.wallmap$/i, ""), at: e.at ?? null, exists, open: !!board && same(board.path, e.path) };
+    });
+    const files = existsSync(folder)
+      ? readdirSync(folder)
+          .filter((f) => /\.wallmap$/i.test(f))
+          .map((f) => resolve(folder, f))
+          .map((p) => ({ path: p, name: nameOf(p), modified: statSync(p).mtime.toISOString() }))
       : [];
-    return { folder, recent, boards: inFolder, current: board?.path ?? "" };
+    return { folder, defaultFolder: defaultBoardsFolder(env), folderExists: existsSync(folder), files, recent, current: board?.path ?? "", currentName: board?.name ?? "" };
   };
+
+  const settingsBodyOut = () => ({ personal: personalSettings(env), personalSpec: PERSONAL, board: board?.settings() ?? null, boardSpec: BOARD });
 
   const guarded = async (req: IncomingMessage, res: ServerResponse, limit = MAX_JSON): Promise<Buffer | undefined> => {
     if (!allowedWrite(req)) {
@@ -197,6 +216,44 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
           json(res, 200, { ok: true });
           setTimeout(() => void close(), 100);
           return;
+        }
+        if (route === "/api/settings/personal") {
+          const body = await guarded(req, res);
+          if (!body) return;
+          const parsed = settingsBody.safeParse(JSON.parse(body.toString("utf8") || "{}"));
+          if (!parsed.success) return json(res, 400, { error: "Give { patch } or { reset: true }." });
+          if (parsed.data.reset) resetPersonal(undefined, env);
+          else if (parsed.data.patch) setPersonal(parsed.data.patch, env);
+          else return json(res, 400, { error: "Give { patch } or { reset: true }." });
+          announceSettings();
+          return json(res, 200, { personal: personalSettings(env) });
+        }
+        if (route === "/api/home/import") {
+          const body = await guarded(req, res, MAX_UPLOAD);
+          if (!body) return;
+          const fileName = decodeURIComponent(String(req.headers["x-wallmap-filename"] ?? "Imported.canvas"));
+          const stem = basename(fileName).replace(/\.(canvas|json)$/i, "").replace(/[\\/:*?"<>|]/g, "-").trim() || "Imported";
+          const folder = boardsFolder(env);
+          mkdirSync(folder, { recursive: true });
+          let name = stem;
+          for (let n = 2; existsSync(join(folder, `${name}.wallmap`)); n++) name = `${stem} ${n}`;
+          const temp = join(tmpdir(), `wallmap-import-${randomBytes(6).toString("hex")}.canvas`);
+          writeFileSync(temp, body);
+          const target = join(folder, `${name}.wallmap`);
+          const made = Board.create(target, name, "dashboard");
+          try {
+            const r = importCanvas(made, temp);
+            const report = `Imported ${r.images} Images, ${r.links} Links and ${r.stacks} Stacks.${r.notes.map((n) => `\nNote: ${n}`).join("")}`;
+            rememberBoard(made.path, env);
+            return json(res, 200, { name, path: target, report });
+          } catch (error) {
+            made.close();
+            rmSync(target, { force: true });
+            throw error;
+          } finally {
+            made.close();
+            rmSync(temp, { force: true });
+          }
         }
         if (route === "/api/home/new") {
           const body = await guarded(req, res);
@@ -239,12 +296,31 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
           announce();
           return json(res, 200, result);
         }
+        if (route === "/api/settings/board") {
+          const body = await guarded(req, res);
+          if (!body) return;
+          const parsed = settingsBody.safeParse(JSON.parse(body.toString("utf8") || "{}"));
+          if (!parsed.success) return json(res, 400, { error: "Give { patch } or { reset: true }." });
+          if (parsed.data.reset) board.resetSettings();
+          else if (parsed.data.patch) board.setSettings(parsed.data.patch);
+          else return json(res, 400, { error: "Give { patch } or { reset: true }." });
+          lastData = dataVersion?.get();
+          announce();
+          return json(res, 200, { board: board.settings() });
+        }
         if (route === "/api/upload") {
           const body = await guarded(req, res, MAX_UPLOAD);
           if (!body) return;
           const q = url.searchParams;
           const num = (k: string) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : undefined);
           const picture = pictureFromBytes(new Uint8Array(body));
+          if (q.has("image")) {
+            // gives (or replaces) the picture of an Image already on the Board
+            const image = board.setPicture(Number(q.get("image")), picture);
+            lastData = dataVersion?.get();
+            announce();
+            return json(res, 200, { id: image.id });
+          }
           const image = board.addImage({ picture, caption: q.get("caption") ?? "", x: num("x"), y: num("y") });
           lastData = dataVersion?.get();
           announce();
@@ -259,7 +335,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         }
         return send(res, 404, "text/plain; charset=utf-8", "Not found.\n");
       } catch (error) {
-        if (error instanceof BoardError || error instanceof PictureError || error instanceof BoardFileError) return json(res, 400, { error: error.message });
+        if (error instanceof BoardError || error instanceof PictureError || error instanceof BoardFileError || error instanceof SettingsError) return json(res, 400, { error: error.message });
         if (error instanceof SyntaxError) return json(res, 400, { error: "That was not valid JSON." });
         return json(res, 500, { error: (error as Error).message });
       }
@@ -269,6 +345,18 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     if (route === "/api/home") {
       if (!sameSite) return json(res, 403, { error: "Not from another site." });
       return json(res, 200, homeBody());
+    }
+    if (route === "/api/settings") {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      return json(res, 200, settingsBodyOut());
+    }
+    if (route === "/api/search") {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      if (!board) return json(res, 409, { error: "No Board is open." });
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      const found = q ? board.images().filter((i) => i.caption.toLowerCase().includes(q)) : [];
+      found.sort((a, b) => Number(b.caption.toLowerCase().startsWith(q)) - Number(a.caption.toLowerCase().startsWith(q)) || a.caption.localeCompare(b.caption));
+      return json(res, 200, { images: found.slice(0, 20).map((i) => ({ id: i.id, caption: i.caption, x: i.x, y: i.y, w: i.w, h: i.h, hasPicture: i.pictureId !== null })) });
     }
     if (route === "/api/board") {
       if (!sameSite) return json(res, 403, { error: "Not from another site." });

@@ -38,9 +38,25 @@ async function newBoard() {
 describe("wallmap mcp", () => {
   it("lists a small set of grouped tools and teaches the vocabulary", async () => {
     const { client } = await connect();
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["boards", "images", "links", "stacks", "batch", "history"]);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["boards", "images", "links", "stacks", "batch", "settings", "history"]);
     const text = (client.getInstructions() ?? "").toLowerCase();
     for (const word of ["placeholder image", "caption", "link", "stack", "change", "batch"]) expect(text).toContain(word);
+  });
+
+  it("changes only this Board's settings, as Changes by mcp, and refuses personal ones", async () => {
+    const { call } = await newBoard();
+    expect((await call("settings", { action: "get" })).text).toMatch(/drawLinks: true/);
+    expect((await call("settings", { action: "set", values: { drawLinks: false, description: "By an AI" } })).error).toBe(false);
+    const got = (await call("settings", { action: "get" })).text;
+    expect(got).toMatch(/drawLinks: false/);
+    expect(got).toMatch(/By an AI/);
+    const refused = await call("settings", { action: "set", values: { theme: "dark" } });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toMatch(/personal setting/);
+    expect((await call("history", { action: "list" })).text).toMatch(/mcp: Changed Board settings/);
+    await call("history", { action: "undo" });
+    expect((await call("settings", { action: "get" })).text).toMatch(/drawLinks: true/);
+    expect((await call("settings", { action: "reset" })).error).toBe(false);
   });
 
   it("refuses writes until a Board is opened in this connection", async () => {
