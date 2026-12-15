@@ -1,15 +1,15 @@
 # Wallmap glossary
 
-**Board**:
-An infinite canvas the user arranges Images on, kept as one file of its own. It may have a Backdrop.
-_Avoid_: map, canvas file, wall, project
+**Wall**:
+A named infinite canvas the user arranges Images on, such as "People and concepts I found important", kept as one file of its own. Its Images need not be linked. It may have a Backdrop.
+_Avoid_: board, map, canvas file, project
 
 **Backdrop**:
-One large picture under everything else on a Board, such as a world outline or a map of India. Images sit on top of it at plain positions; it has no geography.
+One large picture under everything else on a Wall, such as a world outline or a map of India. Images sit on top of it at plain positions; it has no geography.
 _Avoid_: background map, base map, tiles
 
 **Image**:
-The only kind of thing a user places on a Board. Every item is an Image, whether it shows a philosopher, a fruit or anything else. Each Image belongs to one Board; the same picture on two Boards is two Images.
+The only kind of thing a user places on a Wall. The user gives it a picture themselves; until then it is a Placeholder Image. Every item is an Image, whether it shows a philosopher, a fruit or anything else. Each Image belongs to one Wall; the same picture on two Walls is two Images.
 _Avoid_: card, note, pin, node
 
 **Placeholder Image**:
@@ -29,5 +29,5 @@ A named pile of Images that moves as one, shows one Image on top, and can be fan
 _Avoid_: group, folder, cluster
 
 **Change**:
-One recorded edit to a Board, saying who made it (the user in the dashboard, the CLI, or an AI through MCP). Every Change can be undone.
+One recorded edit to a Wall, saying who made it (the user in the dashboard, the CLI, or an AI through MCP). Every Change can be undone.
 _Avoid_: edit, operation, action
