@@ -1,10 +1,15 @@
 // The Board view: state, pointer and keyboard handling, and talking to the server. Drawing is draw.ts.
 import { get, post, upload } from "./api.js";
 import { fit, lerp, pan, toWorld, zoomAt, type Camera } from "./camera.js";
+import { mountCoffee } from "./coffee.js";
 import { draw, type View } from "./draw.js";
 import { CAPTION_STRIP, boundsOf, centre, distanceToSegment, edgePoint, hiddenImages, hitCorner, hitImage, hitSide, overlaps, resizeBox, shownAs, type Box, type Corner, type SceneData, type SceneImage } from "./geometry.js";
-import { renderHome } from "./home.js";
-import { paletteFor } from "./theme.js";
+import { openHome } from "./home.js";
+import { openManage, stopWallmap } from "./manage.js";
+import { createPanel, type Op } from "./panel.js";
+import { motionOn, newImageSize, prefs, remember, type BoardPrefs, type PersonalPrefs } from "./prefs.js";
+import { openSheet, type SettingsPayload, type Value } from "./settings.js";
+import { colourBlindSafe, DARK, LIGHT, resolveTheme, type Palette, type ThemeChoice } from "./theme.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
@@ -12,10 +17,14 @@ const ctx = canvas.getContext("2d")!;
 const stage = $("stage");
 const tools = $("tools");
 const editor = $<HTMLInputElement>("editor");
-const quick = $<HTMLInputElement>("quick");
 const toastEl = $("toast");
 const homeEl = $("home");
+const settingsEl = $("settings");
+const manageEl = $("manage");
 const dark = matchMedia("(prefers-color-scheme: dark)");
+let palette: Palette = LIGHT;
+let pulse: { id: number; start: number } | null = null;
+const PULSE_MS = 1600;
 
 let scene: SceneData | null = null;
 let byId = new Map<number, SceneImage>();
@@ -82,8 +91,14 @@ function requestDraw(): void {
 
 function paint(): void {
   if (!scene) return;
-  const view: View = { scene, byId, camera, selection, selectedLink, hover, linkDrag, marquee, palette: paletteFor(dark.matches), picture: pictureFor, width, height, dpr };
+  const age = pulse ? performance.now() - pulse.start : 0;
+  if (pulse && age >= PULSE_MS) pulse = null;
+  const opts = { showCaptions: prefs.personal.showCaptions, showLinkLabels: prefs.personal.showLinkLabels, drawLinks: prefs.board.drawLinks, placeholderPalette: prefs.board.placeholderPalette, colourBlind: prefs.personal.colourBlindPalette };
+  const view: View = { scene, byId, camera, selection, selectedLink, hover, linkDrag, marquee, palette, opts, pulse: pulse ? { id: pulse.id, t: age / PULSE_MS } : null, picture: pictureFor, width, height, dpr };
   draw(ctx, view);
+  $("hud").textContent = `${Math.round(camera.scale * 100)}%`;
+  if (pulse) requestDraw();
+  rememberView();
 }
 
 function resize(): void {
@@ -96,12 +111,18 @@ function resize(): void {
   requestDraw();
 }
 new ResizeObserver(resize).observe(stage);
-dark.addEventListener("change", requestDraw);
+dark.addEventListener("change", () => applyTheme());
 
 // ---- camera
 
 let animation = 0;
 function animateTo(target: Camera, ms = 320): void {
+  if (!motionOn()) {
+    animation++;
+    camera = target;
+    requestDraw();
+    return;
+  }
   const from = camera;
   const start = performance.now();
   const id = ++animation;
@@ -145,72 +166,161 @@ async function loadScene(first = false): Promise<void> {
     pictures.clear();
     selection = new Set();
     selectedLink = null;
+    adding = false;
+    findEl.value = "";
+    found = [];
   }
   scene = next;
   scene.images.sort((a, b) => a.z - b.z || a.id - b.id);
   byId = new Map(scene.images.map((i) => [i.id, i]));
+  prefs.board = { ...prefs.board, ...(scene as unknown as { settings: BoardPrefs }).settings };
   if (pendingSelect) {
     selection = new Set(pendingSelect.filter((id) => byId.has(id)));
     selectedLink = null;
     pendingSelect = null;
   } else selection = new Set([...selection].filter((id) => byId.has(id)));
   if (selectedLink !== null && !scene.links.some((l) => l.id === selectedLink)) selectedLink = null;
-  if (changedBoard || first) camera = fitCamera();
-  $("title").textContent = scene.name;
+  if (changedBoard || first) camera = startCamera();
+  $("name").textContent = scene.name;
   document.title = `${scene.name} - Wallmap`;
   $("counts").textContent = `${scene.images.length} Images, ${scene.links.length} Links, ${scene.stacks.length} Stacks`;
-  homeEl.style.display = "none";
+  document.body.classList.remove("home");
+  homeEl.classList.remove("open");
+  $("empty").classList.toggle("show", scene.images.length === 0);
+  $("hint").style.display = scene.images.length === 0 ? "none" : "";
   renderTools();
+  panel.render();
+  settingsSheet?.refresh();
+  manageSheet?.refresh();
   requestDraw();
+}
+
+/** Where the camera starts on a Board: its last view when the personal setting asks for that, else the whole Board. */
+function startCamera(): Camera {
+  if (prefs.personal.zoomOnOpen === "last" && scene) {
+    try {
+      const saved = JSON.parse(remember.get(`wallmap-view:${scene.path}`, "null")) as Camera | null;
+      if (saved && [saved.x, saved.y, saved.scale].every(Number.isFinite) && saved.scale > 0) return saved;
+    } catch {
+      // no usable view saved
+    }
+  }
+  return fitCamera();
+}
+
+let viewTimer = 0;
+let lastSaved = "";
+/** Remembers where the user last looked on this Board (used when "Zoom on open" is "Last view"). */
+function rememberView(): void {
+  if (!scene) return;
+  const path = scene.path;
+  clearTimeout(viewTimer);
+  viewTimer = window.setTimeout(() => {
+    const v = JSON.stringify({ x: Math.round(camera.x), y: Math.round(camera.y), scale: Math.round(camera.scale * 1000) / 1000 });
+    if (v !== lastSaved) {
+      lastSaved = v;
+      remember.set(`wallmap-view:${path}`, v);
+    }
+  }, 400);
+}
+
+function closeSheets(): void {
+  settingsSheet?.close();
+  manageSheet?.close();
 }
 
 async function showHome(): Promise<void> {
   scene = null;
-  homeEl.style.display = "block";
-  $("title").textContent = "Wallmap";
+  closeSheets();
+  document.body.classList.add("home");
+  $("name").textContent = "Wallmap";
   $("counts").textContent = "";
+  document.title = "Wallmap";
   tools.hidden = true;
-  await renderHome(homeEl, () => {
-    history.replaceState(null, "", location.pathname);
-    void loadScene(true);
+  $("empty").classList.remove("show");
+  selection = new Set();
+  selectedLink = null;
+  panel.render(true);
+  syncPanel();
+  const haveBoard = await get<{ current: string }>("/api/home").then((h) => !!h.current).catch(() => false);
+  await openHome(homeEl, {
+    switched: () => {
+      history.replaceState(null, "", location.pathname);
+      void loadScene(true);
+    },
+    back: haveBoard
+      ? () => {
+          history.replaceState(null, "", location.pathname);
+          void loadScene();
+        }
+      : undefined,
+    stop: () => void stopNow(),
   });
+}
+
+async function stopNow(): Promise<void> {
+  if (await stopWallmap()) $("stopped").classList.add("show");
+  else toast("Wallmap could not be stopped from here. Press Ctrl+C where it runs.", true);
 }
 
 // ---- writes
 
-interface Op {
-  op: string;
-  [key: string]: unknown;
-}
-
-async function send(ops: Op[], summary?: string, select?: "result" | number[]): Promise<void> {
+async function send(ops: Op[], summary?: string | { select?: number[]; note?: string } | undefined, select?: "result" | number[]): Promise<boolean> {
+  let note: string | undefined;
+  if (summary && typeof summary === "object") {
+    select = summary.select;
+    note = summary.note;
+    summary = undefined;
+  }
+  let ok = true;
   try {
     const r = await post<{ ids: number[] }>("/api/ops", { ops, summary });
     if (select === "result") pendingSelect = r.ids;
     else if (select) pendingSelect = select;
   } catch (e) {
+    ok = false;
     toast((e as Error).message, true);
   }
   await loadScene();
+  if (ok && note) {
+    if (panelEl.classList.contains("open")) panel.note(note);
+    else toast(note, false, true);
+  }
+  return ok;
 }
 
-async function doHistory(kind: "undo" | "redo"): Promise<void> {
+async function doHistory(kind: "undo" | "redo"): Promise<string> {
+  let said = "";
   try {
     const r = await post<{ summary: string }>(`/api/${kind}`);
-    toast(`${kind === "undo" ? "Undid" : "Redid"}: ${r.summary}`);
+    said = `${kind === "undo" ? "Undid" : "Redid"}: ${r.summary}`;
+    toast(said);
   } catch (e) {
-    toast((e as Error).message, true);
+    said = (e as Error).message;
+    toast(said, true);
   }
   await loadScene();
+  return said;
 }
 
 let toastTimer = 0;
-function toast(text: string, error = false): void {
+function toast(text: string, error = false, undo = false): void {
   toastEl.textContent = text;
   toastEl.className = error ? "error" : "";
+  if (undo) {
+    const b = document.createElement("button");
+    b.className = "btn small";
+    b.textContent = "Undo";
+    b.style.marginLeft = "10px";
+    b.addEventListener("click", () => {
+      toastEl.style.display = "none";
+      void doHistory("undo");
+    });
+    toastEl.append(b);
+  }
   toastEl.style.display = "block";
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (toastEl.style.display = "none"), error ? 5000 : 2500);
+  toastTimer = window.setTimeout(() => (toastEl.style.display = "none"), error ? 5000 : undo ? 7000 : 2500);
 }
 
 /** A free place near a point for a new Image of this size, so new ones do not sit exactly on old ones. */
@@ -232,8 +342,9 @@ async function addPlaceholder(caption: string, at?: [number, number]): Promise<v
   const text = caption.trim();
   if (!text) return;
   const [cx, cy] = at ?? viewCentre();
-  const [x, y] = freePlace(cx, cy, 200, 120);
-  await send([{ op: "add_image", caption: text, x, y }], undefined, "result");
+  const [w, h] = newImageSize();
+  const [x, y] = freePlace(cx, cy, w, h);
+  await send([{ op: "add_image", caption: text, x, y, width: w, height: h }], undefined, "result");
 }
 
 async function addFiles(files: File[], at?: [number, number]): Promise<void> {
@@ -254,6 +365,18 @@ async function addFiles(files: File[], at?: [number, number]): Promise<void> {
   if (made.length) {
     pendingSelect = made;
     await loadScene();
+  }
+}
+
+async function uploadPicture(id: number, f: File): Promise<void> {
+  try {
+    await upload(`/api/upload?image=${id}`, f);
+    pictures.clear();
+    pendingSelect = [id];
+    await loadScene();
+    panel.note("Saved.");
+  } catch (e) {
+    toast((e as Error).message, true);
   }
 }
 
@@ -655,20 +778,19 @@ function renderTools(): void {
   const stacks = new Set(sel.map((i) => i.stackId).filter((s): s is number => s !== null));
   const stack = stacks.size === 1 ? scene.stacks.find((s) => s.id === [...stacks][0]) : undefined;
   const btn = (act: string, label: string, enabled = true, title = "") => `<button class="btn" type="button" data-act="${act}" ${enabled ? "" : "disabled"} title="${title}">${label}</button>`;
-  const parts: string[] = [btn("undo", "Undo", scene.canUndo, "Ctrl+Z"), btn("redo", "Redo", scene.canRedo, "Ctrl+Shift+Z"), btn("fit", "Fit to screen", true, "F")];
+  const parts: string[] = [btn("undo", "Undo", scene.canUndo, "Ctrl+Z"), btn("redo", "Redo", scene.canRedo, "Ctrl+Shift+Z")];
   if (sel.length > 0) {
     parts.push('<span class="sep"></span>', btn("front", "To front", true, "]"), btn("back", "To back", true, "["));
     if (sel.length >= 2 && stacks.size === 0) parts.push(btn("stack", "Make Stack", true, "Ctrl+G"));
     if (stack) parts.push(btn(stack.fanned ? "gather" : "fan", stack.fanned ? "Gather" : "Fan out"), btn("unstack", "Take out of Stack"));
-    if (sel.some((i) => i.pictureId === null)) parts.push('<label class="btn" title="Tile colour">Colour <input type="color" id="tint" value="#c9b58a" /></label>');
     parts.push(btn("delete", "Delete", true, "Delete"));
   } else if (selectedLink !== null) {
     parts.push('<span class="sep"></span>', btn("label", "Label"), btn("deletelink", "Delete Link", true, "Delete"));
   }
   tools.innerHTML = parts.join("");
   tools.hidden = false;
-  const tint = document.getElementById("tint") as HTMLInputElement | null;
-  tint?.addEventListener("change", () => void send(sel.filter((i) => i.pictureId === null).map((i) => ({ op: "color", image: i.id, color: tint.value }))));
+  panel.render();
+  syncPanel();
 }
 
 tools.addEventListener("click", (e) => {
@@ -676,7 +798,7 @@ tools.addEventListener("click", (e) => {
   if (act) void runAction(act);
 });
 
-async function runAction(act: string): Promise<void> {
+async function runAction(act: string): Promise<unknown> {
   if (!scene) return;
   const ids = [...selection];
   switch (act) {
@@ -720,10 +842,25 @@ async function runAction(act: string): Promise<void> {
 // ---- keyboard
 
 window.addEventListener("keydown", (e) => {
-  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-  if (inField) return;
-  if (!scene) return;
+  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
   const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    focusSearch();
+    return;
+  }
+  if (inField) return;
+  if (!mod && !e.altKey && e.key === ",") {
+    e.preventDefault();
+    toggleSettings();
+    return;
+  }
+  if (!scene) return;
+  if (!mod && !e.altKey && e.key === "/") {
+    e.preventDefault();
+    focusSearch();
+    return;
+  }
   if (e.key === " ") {
     spaceHeld = true;
     canvas.style.cursor = "grab";
@@ -750,6 +887,7 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "Escape") {
     selection = new Set();
     selectedLink = null;
+    adding = false;
     renderTools();
     requestDraw();
   } else if (e.key === "Enter" && selection.size === 1) {
@@ -759,7 +897,6 @@ window.addEventListener("keydown", (e) => {
   } else if (!mod && e.key.toLowerCase() === "f") void runAction("fit");
   else if (e.key === "]") void runAction("front");
   else if (e.key === "[") void runAction("back");
-  else if (!mod && !e.altKey && e.key.length === 1) quick.focus(); // typing starts a Placeholder Image
 });
 window.addEventListener("keyup", (e) => {
   if (e.key === " ") {
@@ -770,30 +907,27 @@ window.addEventListener("keyup", (e) => {
 
 // ---- adding: typing, picking, pasting, dropping
 
-const submitQuick = () => {
-  const text = quick.value;
-  quick.value = "";
-  if (isUrl(text)) void addUrl(text);
+const isUrlText = (t: string) => isUrl(t);
+const submitFirst = () => {
+  const box = $<HTMLInputElement>("firstcaption");
+  const text = box.value;
+  box.value = "";
+  if (isUrlText(text)) void addUrl(text);
   else void addPlaceholder(text);
 };
-quick.addEventListener("keydown", (e) => {
+$<HTMLInputElement>("firstcaption").addEventListener("keydown", (e) => {
   e.stopPropagation();
-  if (e.key === "Enter") submitQuick();
-  else if (e.key === "Escape") {
-    quick.value = "";
-    quick.blur();
-    canvas.focus();
-  }
+  if (e.key === "Enter") submitFirst();
 });
-$("quickAdd").addEventListener("click", submitQuick);
-$<HTMLInputElement>("pick").addEventListener("change", (e) => {
+$("firstadd").addEventListener("click", submitFirst);
+$<HTMLInputElement>("firstpick").addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
   void addFiles([...(input.files ?? [])]);
   input.value = "";
 });
 
 document.addEventListener("paste", (e) => {
-  if (!scene || e.target instanceof HTMLInputElement) return;
+  if (!scene || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
   if (files.length) {
     e.preventDefault();
@@ -830,26 +964,349 @@ stage.addEventListener("drop", (e) => {
   if (url) void addUrl(url.trim(), at);
 });
 
-// ---- live updates and start
+// ---- the panel, the sheets and the header
 
-$("homeBtn").addEventListener("click", () => void showHome());
+let adding = false;
+const panelEl = $("panel");
+const panel = createPanel(panelEl, {
+  scene: () => scene,
+  selection: () => [...selection].sort((a, b) => a - b),
+  selectedLink: () => selectedLink,
+  adding: () => adding,
+  send: (ops, opts) => send(ops, opts),
+  uploadPicture,
+  addFiles: (files) => addFiles(files),
+  addPlaceholder: (text) => addPlaceholder(text),
+  undo: async () => void (await doHistory("undo")),
+  deselect: () => {
+    selection = new Set();
+    selectedLink = null;
+    adding = false;
+    renderTools();
+    requestDraw();
+  },
+  focusImage: (id) => focusImage(id, false),
+  toast,
+});
+
+// the side panel can be hidden and shown; the choice is remembered
+let panelCollapsed = remember.get("wallmap-panel", "open") === "collapsed";
+function syncPanel(): void {
+  const has = panelEl.classList.contains("open");
+  panelEl.classList.toggle("collapsed", panelCollapsed);
+  stage.classList.toggle("panel-has", has);
+  stage.classList.toggle("panel-open", has && !panelCollapsed);
+  $("panelhandle").textContent = panelCollapsed ? "‹" : "›";
+}
+$("panelhandle").addEventListener("click", () => {
+  panelCollapsed = !panelCollapsed;
+  remember.set("wallmap-panel", panelCollapsed ? "collapsed" : "open");
+  syncPanel();
+});
+new MutationObserver(syncPanel).observe(panelEl, { attributes: true, attributeFilter: ["class"] });
+// selecting something shows the panel even if it was hidden
+let lastSelKey = "";
+function revealPanel(): void {
+  const key = [...selection].join(",") + "|" + selectedLink;
+  if (key !== lastSelKey && (selection.size > 0 || selectedLink !== null) && panelCollapsed) {
+    panelCollapsed = false;
+    remember.set("wallmap-panel", "open");
+    syncPanel();
+  }
+  lastSelKey = key;
+}
+const baseRender = panel.render;
+panel.render = (force?: boolean) => {
+  revealPanel();
+  baseRender(force);
+};
+
+$("addbtn").addEventListener("click", () => {
+  selection = new Set();
+  selectedLink = null;
+  adding = true;
+  panelCollapsed = false;
+  remember.set("wallmap-panel", "open");
+  renderTools();
+  requestDraw();
+});
+
+// ---- theme and the settings
+
+let cfg: SettingsPayload | null = null;
+let settingsSheet: { refresh: () => void; close: () => void } | null = null;
+let manageSheet: { refresh: () => void; close: () => void } | null = null;
+
+function applyTheme(): void {
+  const choice = prefs.personal.theme as ThemeChoice;
+  const mode = resolveTheme(choice, dark.matches);
+  const base = mode === "dark" ? DARK : LIGHT;
+  palette = prefs.personal.colourBlindPalette ? colourBlindSafe(base, mode === "dark") : base;
+  const set = (k: string, v: string) => document.documentElement.style.setProperty(k, v);
+  set("--bg", palette.background);
+  set("--canvas", palette.canvas);
+  set("--surface", palette.surface);
+  set("--surface-2", palette.surface2);
+  set("--border", palette.border);
+  set("--border-strong", palette.borderStrong);
+  set("--text", palette.text);
+  set("--muted", palette.muted);
+  set("--primary", palette.primary);
+  set("--on-primary", palette.onPrimary);
+  set("--ring", palette.ring);
+  set("--gold", palette.gold);
+  set("--gold-wash", palette.goldWash);
+  set("--success", palette.success);
+  set("--warning", palette.warning);
+  set("--danger", palette.danger);
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.style.colorScheme = mode;
+  $("theme").textContent = `Theme: ${choice}`;
+  remember.set("wallmap-theme", choice);
+  requestDraw();
+}
+
+/** Puts the personal settings to work: theme, motion, drawing. */
+function applyPrefs(): void {
+  document.documentElement.classList.toggle("no-motion", prefs.personal.animation === "off" || !motionOn());
+  applyTheme();
+}
+
+async function loadSettings(): Promise<void> {
+  try {
+    cfg = await get<SettingsPayload>("/api/settings");
+    prefs.personal = { ...prefs.personal, ...(cfg.personal as unknown as PersonalPrefs) };
+    if (cfg.board) prefs.board = { ...prefs.board, ...(cfg.board as unknown as BoardPrefs) };
+    applyPrefs();
+    settingsSheet?.refresh();
+  } catch {
+    // the page works with the defaults
+  }
+}
+
+async function savePersonal(key: string, value: Value): Promise<string> {
+  try {
+    await post("/api/settings/personal", { patch: { [key]: value } });
+    await loadSettings();
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+async function saveBoard(key: string, value: Value): Promise<string> {
+  try {
+    await post("/api/settings/board", { patch: { [key]: value } });
+    await loadScene();
+    await loadSettings();
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+function openSettings(): void {
+  manageSheet?.close();
+  remember.set("wallmap-sheet", "settings");
+  settingsSheet = openSheet(
+    settingsEl,
+    {
+      get: () => cfg,
+      savePersonal,
+      saveBoard,
+      resetPersonal: async () => {
+        try {
+          await post("/api/settings/personal", { reset: true });
+          await loadSettings();
+          return "";
+        } catch (e) {
+          return (e as Error).message;
+        }
+      },
+      resetBoard: async () => {
+        try {
+          await post("/api/settings/board", { reset: true });
+          await loadScene();
+          await loadSettings();
+          return "";
+        } catch (e) {
+          return (e as Error).message;
+        }
+      },
+    },
+    () => {
+      remember.set("wallmap-sheet", "none");
+      canvas.focus();
+    },
+  );
+}
+function toggleSettings(): void {
+  if (settingsEl.classList.contains("open")) settingsSheet?.close();
+  else openSettings();
+}
+
+function openHistory(): void {
+  if (!scene) return;
+  settingsSheet?.close();
+  remember.set("wallmap-sheet", "history");
+  manageSheet = openManage(manageEl, {
+    close: () => {
+      manageEl.classList.remove("open");
+      remember.set("wallmap-sheet", "none");
+    },
+    stop: () => void stopNow(),
+    history: (kind) => doHistory(kind),
+    canUndo: () => !!scene?.canUndo,
+    canRedo: () => !!scene?.canRedo,
+  });
+}
+
+$("settingsbtn").addEventListener("click", toggleSettings);
+$("managebtn").addEventListener("click", () => (manageEl.classList.contains("open") ? (manageEl.classList.remove("open"), remember.set("wallmap-sheet", "none")) : openHistory()));
+$("boardsbtn").addEventListener("click", () => void showHome());
+$("fit").addEventListener("click", () => void runAction("fit"));
+$("theme").addEventListener("click", () => {
+  const next = prefs.personal.theme === "auto" ? "light" : prefs.personal.theme === "light" ? "dark" : "auto";
+  prefs.personal.theme = next;
+  applyTheme();
+  void savePersonal("theme", next);
+});
+mountCoffee($("coffeebox"));
+
+// ---- search: find an Image by Caption, ease the camera to it and ring it briefly
+
+const findEl = $<HTMLInputElement>("find");
+const findList = $("findlist");
+let found: { id: number; caption: string }[] = [];
+let activeHit = 0;
+let findTimer = 0;
+let findTicket = 0;
+
+function focusSearch(): void {
+  if (!scene) return;
+  findEl.focus();
+  findEl.select();
+}
+function closeFind(): void {
+  findList.classList.remove("open");
+}
+function paintFind(): void {
+  findList.replaceChildren();
+  if (!findEl.value.trim()) return closeFind();
+  if (found.length === 0) {
+    const li = document.createElement("li");
+    li.className = "none";
+    li.textContent = "No Image has that in its Caption.";
+    findList.append(li);
+  }
+  found.forEach((f, n) => {
+    const li = document.createElement("li");
+    li.className = n === activeHit ? "active" : "";
+    const b = document.createElement("b");
+    b.textContent = f.caption || `Image ${f.id}`;
+    const sp = document.createElement("span");
+    sp.textContent = byId.get(f.id)?.pictureId != null ? "picture" : "placeholder";
+    li.append(b, sp);
+    li.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      chooseHit(f.id);
+    });
+    findList.append(li);
+  });
+  findList.classList.add("open");
+}
+function chooseHit(id: number): void {
+  closeFind();
+  findEl.blur();
+  focusImage(id, true);
+}
+/** Selects an Image, eases the camera to it, and rings it. */
+function focusImage(id: number, ring: boolean): void {
+  if (!scene) return;
+  const target = shownAs(scene, byId, id);
+  if (!target) return;
+  selection = new Set([target.id]);
+  selectedLink = null;
+  adding = false;
+  const room = width > 800 ? 340 : 0; // the panel opens on the right when something is selected
+  const cam = fit({ minX: target.x, minY: target.y, maxX: target.x + target.w, maxY: target.y + target.h + (target.pictureId !== null ? CAPTION_STRIP : 0) }, Math.max(200, width - room), height, 140, 1.4);
+  animateTo(cam);
+  if (ring) pulse = { id: target.id, start: performance.now() };
+  renderTools();
+  requestDraw();
+}
+findEl.addEventListener("input", () => {
+  clearTimeout(findTimer);
+  findTimer = window.setTimeout(async () => {
+    const q = findEl.value.trim();
+    const ticket = ++findTicket;
+    if (!q) {
+      found = [];
+      return paintFind();
+    }
+    try {
+      const r = await get<{ images: { id: number; caption: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+      if (ticket !== findTicket) return;
+      found = r.images;
+      activeHit = 0;
+      paintFind();
+    } catch {
+      closeFind();
+    }
+  }, 80);
+});
+findEl.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (found.length) activeHit = (activeHit + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+    paintFind();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const hit = found[activeHit];
+    if (hit) chooseHit(hit.id);
+  } else if (e.key === "Escape") {
+    findEl.value = "";
+    found = [];
+    closeFind();
+    findEl.blur();
+    canvas.focus();
+  }
+});
+findEl.addEventListener("blur", () => window.setTimeout(closeFind, 120));
+
+// ---- live updates and start
 
 function listen(): void {
   const live = $("live");
   const source = new EventSource("/api/events");
-  source.addEventListener("hello", () => live.classList.add("on"));
+  source.addEventListener("hello", () => {
+    live.classList.add("on");
+    $("livetext").textContent = "live";
+  });
   source.addEventListener("change", () => {
-    if (homeEl.style.display === "block") return;
+    if (document.body.classList.contains("home")) return;
     if (drag) return;
     void loadScene();
   });
-  source.onerror = () => live.classList.remove("on");
+  source.addEventListener("settings", () => void loadSettings());
+  source.onerror = () => {
+    live.classList.remove("on");
+    $("livetext").textContent = "offline";
+  };
 }
 
 async function start(): Promise<void> {
+  // the remembered theme avoids a flash before the settings arrive
+  const early = remember.get("wallmap-theme", "auto");
+  if (early === "light" || early === "dark" || early === "auto") prefs.personal.theme = early;
+  applyTheme();
   resize();
   listen();
+  await loadSettings();
   if (location.hash === "#home") await showHome();
   else await loadScene(true);
+  const sheet = remember.get("wallmap-sheet", "none");
+  if (sheet === "settings") openSettings();
+  else if (sheet === "history" && scene) openHistory();
 }
 void start();
