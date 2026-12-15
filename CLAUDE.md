@@ -15,4 +15,11 @@ A local-first board of Images: one TypeScript package giving the `wallmap` CLI, 
 
 ## Where things are
 
+- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md).
 - Decisions: [docs/adr/](docs/adr/). Research on similar apps: [docs/research/similar-apps.md](docs/research/similar-apps.md).
+
+## Commands
+
+- `npm test`: vitest (quiet: `npx vitest run --reporter=dot`).
+- `npm run typecheck`: `tsc --noEmit` for the code and tests, and for `src/ui`.
+- `npm run build`: `tsc` to `dist/`, then esbuild bundles `dist/cli.js` and the page in `dist/ui/`.
