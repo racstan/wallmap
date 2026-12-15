@@ -1,8 +1,31 @@
 {
   "name": "wallmap",
-  "version": "0.0.1",
-  "description": "wallmap - placeholder release, work in progress.",
-  "main": "index.js",
-  "files": ["index.js", "README.md"],
-  "license": "MIT"
+  "version": "0.1.0",
+  "description": "A local-first board of Images: one infinite canvas per file, with a CLI, an MCP server and a browser dashboard.",
+  "author": "Rachit Asthana",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "bin": { "wallmap": "dist/cli.js" },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "README.md", "LICENSE.md"],
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/build-cli.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p src/ui/tsconfig.json",
+    "start": "node dist/cli.js"
+  },
+  "devDependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/figtree": "^5.3.1",
+    "@types/node": "^22.20.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
 }

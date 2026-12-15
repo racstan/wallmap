@@ -1,0 +1,347 @@
+// The dashboard's server (docs/architecture/server.md): loopback only, serves the built page from
+// dist/ui, the Board as JSON, server-sent events when the Board changes, and the writes the page makes
+// (all through the same ops the MCP server uses, recorded as Changes by "dashboard").
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Board, BoardError, BoardFileError } from "../board.js";
+import { opObject, runOps } from "../ops.js";
+import { PictureError, pictureFromBytes } from "../images/source.js";
+import { boardPathFor, boardsFolder, recentEntries, rememberBoard } from "../recent.js";
+import { BUILD } from "../version.js";
+import * as z from "zod";
+
+/** Reserved for Wallmap. */
+export const DEFAULT_PORT = 27896;
+const MAX_JSON = 4 * 1024 * 1024;
+const MAX_UPLOAD = 30 * 1024 * 1024;
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+export class PortBusyError extends Error {}
+
+export interface ServeOptions {
+  /** The Board file to show first; without one the server starts in home mode. */
+  boardPath?: string;
+  /** 0 picks any free port. Default 27896. */
+  port?: number;
+  uiDir?: string;
+  env?: NodeJS.ProcessEnv;
+  /** How often the Board file is checked for changes made by other processes. */
+  pollMs?: number;
+}
+
+export interface RunningServer {
+  url: string;
+  port: number;
+  token: string;
+  close(): Promise<void>;
+  closed: Promise<void>;
+}
+
+export function defaultUiDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const c of [join(here, "ui"), join(here, "..", "ui"), join(here, "..", "..", "dist", "ui")]) if (existsSync(join(c, "index.html"))) return resolve(c);
+  return resolve(here, "ui");
+}
+
+/** Whether a Host header names this computer: a page on another name (DNS rebinding) is refused. */
+export function isLocalHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
+  return ["localhost", "127.0.0.1", "[::1]"].includes(name.toLowerCase());
+}
+
+const opsBody = z.object({ ops: z.array(opObject).min(1).max(2000), summary: z.string().optional() });
+
+export async function startServer(options: ServeOptions): Promise<RunningServer> {
+  const env = options.env ?? process.env;
+  const uiDir = resolve(options.uiDir ?? defaultUiDir());
+  const token = randomBytes(24).toString("hex");
+  let board: Board | undefined;
+  let boardKey = 0;
+  let dataVersion: { get(): unknown } | undefined;
+  let lastData: unknown;
+  let lastChange = 0;
+  const clients = new Set<ServerResponse>();
+  const origins: string[] = [];
+  let server!: Server;
+  let stopping = false;
+
+  const attach = (path: string) => {
+    const next = Board.open(path, "dashboard");
+    board?.close();
+    board = next;
+    boardKey++;
+    rememberBoard(next.path, env);
+    dataVersion = next.file.db.prepare("PRAGMA data_version");
+    lastData = dataVersion.get();
+    lastChange = next.scene().changeId;
+  };
+  if (options.boardPath) attach(resolve(options.boardPath));
+
+  const announce = () => {
+    const data = `event: change\ndata: ${JSON.stringify({ board: board?.path ?? "", key: boardKey })}\n\n`;
+    for (const c of clients) c.write(data);
+  };
+  /** Another process (the CLI, MCP) may have written: compare SQLite's data_version. */
+  const poll = () => {
+    if (!board || !dataVersion) return;
+    try {
+      const now = dataVersion.get();
+      if (JSON.stringify(now) !== JSON.stringify(lastData)) {
+        lastData = now;
+        announce();
+      }
+    } catch {
+      // the file is busy; the next poll tries again
+    }
+  };
+  const timer = setInterval(poll, options.pollMs ?? 250);
+  const beat = setInterval(() => {
+    for (const c of clients) c.write(": keep-alive\n\n");
+  }, 20000);
+
+  const send = (res: ServerResponse, status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}) => {
+    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
+    res.end(body);
+  };
+  const json = (res: ServerResponse, status: number, value: unknown) => send(res, status, MIME[".json"]!, JSON.stringify(value));
+
+  const readBody = (req: IncomingMessage, limit: number): Promise<Buffer | undefined> =>
+    new Promise((done) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > limit) {
+          done(undefined);
+          req.destroy();
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on("end", () => done(Buffer.concat(chunks)));
+      req.on("error", () => done(undefined));
+    });
+
+  /** A write must come from this server's own page: its Origin and its token. */
+  const allowedWrite = (req: IncomingMessage): boolean => {
+    const origin = req.headers.origin;
+    if (!origin || !origins.includes(origin)) return false;
+    const given = Buffer.from(String(req.headers["x-wallmap-token"] ?? ""));
+    const want = Buffer.from(token);
+    return given.length === want.length && timingSafeEqual(given, want);
+  };
+
+  const homeBody = () => {
+    const folder = boardsFolder(env);
+    const nameOf = (path: string): string => {
+      try {
+        const b = Board.open(path, "dashboard");
+        try {
+          return b.name;
+        } finally {
+          b.close();
+        }
+      } catch {
+        return basename(path).replace(/\.wallmap$/i, "");
+      }
+    };
+    const recent = recentEntries(env).filter((e) => existsSync(e.path)).map((e) => ({ path: e.path, name: nameOf(e.path), at: e.at ?? null }));
+    const seen = new Set(recent.map((r) => r.path.toLowerCase()));
+    const inFolder = existsSync(folder)
+      ? readdirSync(folder).filter((f) => /\.wallmap$/i.test(f)).map((f) => resolve(folder, f)).filter((p) => !seen.has(p.toLowerCase())).map((p) => ({ path: p, name: nameOf(p), at: null }))
+      : [];
+    return { folder, recent, boards: inFolder, current: board?.path ?? "" };
+  };
+
+  const guarded = async (req: IncomingMessage, res: ServerResponse, limit = MAX_JSON): Promise<Buffer | undefined> => {
+    if (!allowedWrite(req)) {
+      json(res, 403, { error: "Writes must come from the Wallmap page itself." });
+      return undefined;
+    }
+    const body = await readBody(req, limit);
+    if (!body) json(res, 413, { error: "That is too large." });
+    return body;
+  };
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (!isLocalHost(req.headers.host)) return send(res, 421, "text/plain; charset=utf-8", "This server answers only on localhost.\n");
+    const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    const route = url.pathname;
+    const sameSite = req.headers["sec-fetch-site"] !== "cross-site";
+
+    if (route === "/api/ping") return json(res, 200, { ok: true, wallmap: true, pid: process.pid, board: board?.path ?? "", build: BUILD });
+    if (route === "/api/session") {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      return json(res, 200, { token });
+    }
+
+    if (req.method === "POST") {
+      try {
+        if (route === "/api/stop") {
+          if ((await guarded(req, res)) === undefined) return;
+          json(res, 200, { ok: true });
+          setTimeout(() => void close(), 100);
+          return;
+        }
+        if (route === "/api/home/new") {
+          const body = await guarded(req, res);
+          if (!body) return;
+          const { name } = JSON.parse(body.toString("utf8") || "{}") as { name?: string };
+          if (!name?.trim()) return json(res, 400, { error: "A Board needs a name." });
+          const path = boardPathFor(name.trim().replace(/[\\/:*?"<>|]/g, "-"), env);
+          mkdirSync(dirname(path), { recursive: true });
+          Board.create(path, name.trim(), "dashboard").close();
+          attach(path);
+          announce();
+          return json(res, 200, { path });
+        }
+        if (route === "/api/home/open") {
+          const body = await guarded(req, res);
+          if (!body) return;
+          const { path } = JSON.parse(body.toString("utf8") || "{}") as { path?: string };
+          if (!path) return json(res, 400, { error: "Give the path of a .wallmap file." });
+          attach(resolve(path));
+          announce();
+          return json(res, 200, { path: board!.path });
+        }
+        if (route === "/api/home/close") {
+          if ((await guarded(req, res)) === undefined) return;
+          board?.close();
+          board = undefined;
+          dataVersion = undefined;
+          boardKey++;
+          announce();
+          return json(res, 200, { ok: true });
+        }
+        if (!board) return json(res, 409, { error: "No Board is open. Choose or make one on the home page." });
+        if (route === "/api/ops") {
+          const body = await guarded(req, res);
+          if (!body) return;
+          const parsed = opsBody.safeParse(JSON.parse(body.toString("utf8") || "{}"));
+          if (!parsed.success) return json(res, 400, { error: `Not a valid list of ops: ${parsed.error.issues[0]?.message ?? ""}` });
+          const result = await runOps(board, parsed.data.ops, parsed.data.summary);
+          lastData = dataVersion?.get();
+          announce();
+          return json(res, 200, result);
+        }
+        if (route === "/api/upload") {
+          const body = await guarded(req, res, MAX_UPLOAD);
+          if (!body) return;
+          const q = url.searchParams;
+          const num = (k: string) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : undefined);
+          const picture = pictureFromBytes(new Uint8Array(body));
+          const image = board.addImage({ picture, caption: q.get("caption") ?? "", x: num("x"), y: num("y") });
+          lastData = dataVersion?.get();
+          announce();
+          return json(res, 200, { id: image.id });
+        }
+        if (route === "/api/undo" || route === "/api/redo") {
+          if ((await guarded(req, res)) === undefined) return;
+          const change = route === "/api/undo" ? board.undo() : board.redo();
+          lastData = dataVersion?.get();
+          announce();
+          return json(res, 200, { summary: change.summary });
+        }
+        return send(res, 404, "text/plain; charset=utf-8", "Not found.\n");
+      } catch (error) {
+        if (error instanceof BoardError || error instanceof PictureError || error instanceof BoardFileError) return json(res, 400, { error: error.message });
+        if (error instanceof SyntaxError) return json(res, 400, { error: "That was not valid JSON." });
+        return json(res, 500, { error: (error as Error).message });
+      }
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "text/plain; charset=utf-8", "Method not allowed.\n");
+
+    if (route === "/api/home") {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      return json(res, 200, homeBody());
+    }
+    if (route === "/api/board") {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      if (!board) return json(res, 409, { error: "No Board is open." });
+      try {
+        return json(res, 200, { ...board.scene(), key: boardKey, path: board.path });
+      } catch (error) {
+        return json(res, 503, { error: `The Board could not be read just now: ${(error as Error).message}` });
+      }
+    }
+    if (route === "/api/history") {
+      if (!sameSite || !board) return json(res, board ? 403 : 409, { error: "No." });
+      return json(res, 200, { changes: board.history(Math.min(200, Number(url.searchParams.get("limit")) || 30)) });
+    }
+    const pic = /^\/api\/picture\/(\d+)$/.exec(route);
+    if (pic) {
+      if (!sameSite) return json(res, 403, { error: "Not from another site." });
+      const p = board?.picture(Number(pic[1]));
+      if (!p) return json(res, 404, { error: "No such picture." });
+      return send(res, 200, p.mime, Buffer.from(p.bytes), { "cache-control": "private, max-age=31536000, immutable", "content-security-policy": "sandbox" });
+    }
+    if (route === "/api/events") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+      res.write(`event: hello\ndata: ${JSON.stringify({ board: board?.path ?? "", key: boardKey, change: lastChange })}\n\n`);
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    if (route.startsWith("/api/")) return json(res, 404, { error: "Not found." });
+
+    // the built page
+    const rel = route === "/" ? "index.html" : decodeURIComponent(route.slice(1));
+    const file = resolve(uiDir, rel);
+    if ((file !== uiDir && !file.startsWith(uiDir + sep)) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, "text/plain; charset=utf-8", "Not found.\n");
+    return send(res, 200, MIME[extname(file).toLowerCase()] ?? "application/octet-stream", readFileSync(file), { "cache-control": extname(file) === ".woff2" ? "public, max-age=86400" : "no-cache" });
+  };
+
+  server = createServer((req, res) => {
+    handle(req, res).catch((error) => {
+      if (!res.headersSent) json(res, 500, { error: (error as Error).message });
+      else res.end();
+    });
+  });
+
+  const close = async () => {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(timer);
+    clearInterval(beat);
+    for (const c of clients) c.end();
+    clients.clear();
+    await new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
+    board?.close();
+    board = undefined;
+    closedResolve();
+  };
+  let closedResolve!: () => void;
+  const closed = new Promise<void>((r) => (closedResolve = r));
+
+  const port = options.port ?? DEFAULT_PORT;
+  await new Promise<void>((ok, fail) => {
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      clearInterval(timer);
+      clearInterval(beat);
+      board?.close();
+      fail(error.code === "EADDRINUSE" ? new PortBusyError(`Port ${port} is already in use by another program. Pick another with --port <n>.`) : error);
+    });
+    server.listen(port, "127.0.0.1", ok);
+  });
+  const actual = (server.address() as AddressInfo).port;
+  origins.push(`http://127.0.0.1:${actual}`, `http://localhost:${actual}`);
+  return { url: `http://127.0.0.1:${actual}/`, port: actual, token, close, closed };
+}
