@@ -1,0 +1,8 @@
+{
+  "name": "wallmap",
+  "version": "0.0.1",
+  "description": "wallmap - placeholder release, work in progress.",
+  "main": "index.js",
+  "files": ["index.js", "README.md"],
+  "license": "MIT"
+}

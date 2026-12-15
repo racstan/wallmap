@@ -1,0 +1,3 @@
+# One SQLite file per Board, pictures inside
+
+Each Board is one `.wallmap` file: SQLite (Node's built-in `node:sqlite`) holding the Board, its Images, Links, Stacks, Changes and the picture bytes themselves, as Lineage and BeeRef do. A Board is then easy to copy, back up or send, and never breaks when a source website or folder changes. A folder of JSON Canvas plus image files (LocalOffice, Obsidian) was considered: it is readable by hand, but a Board would be many files and undo history would need a separate store. JSON Canvas stays available as export and import, so Boards can still move to Obsidian.
