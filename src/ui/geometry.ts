@@ -1,4 +1,4 @@
-// Pure geometry for the Board view: what the pointer is over, where Links meet Images. No DOM.
+// Pure geometry for the Wall view: what the pointer is over, where Links meet Images. No DOM.
 import type { Camera } from "./camera.js";
 
 export interface Box {

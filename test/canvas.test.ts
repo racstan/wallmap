@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Board } from "../src/board.js";
+import { Wall } from "../src/wall.js";
 import { exportCanvas, importCanvas } from "../src/canvas.js";
 import { pictureFromBytes } from "../src/images/source.js";
 import { png } from "./pictures.js";
 import { closeLater, tempDir } from "./tmp.js";
 
-const make = (dir: string, name: string) => closeLater(Board.create(join(dir, `${name}.wallmap`), name, "cli"));
+const make = (dir: string, name: string) => closeLater(Wall.create(join(dir, `${name}.wallmap`), name, "cli"));
 
 describe("JSON Canvas", () => {
   it("round-trips Images, Placeholder Images, Links and Stacks", () => {

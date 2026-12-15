@@ -7,7 +7,7 @@ import { tempDir } from "./tmp.js";
 
 function setup() {
   const dir = tempDir();
-  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_BOARDS: join(dir, "boards") };
+  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_WALLS: join(dir, "walls") };
   const wallmap = async (...argv: string[]) => {
     let out = "";
     let err = "";
@@ -18,29 +18,29 @@ function setup() {
 }
 
 describe("wallmap CLI", () => {
-  it("makes a Board in the default folder and works on the last one used", async () => {
+  it("makes a Wall in the default folder and works on the last one used", async () => {
     const { env, wallmap } = setup();
-    expect((await wallmap("new", "demo")).out).toMatch(/Made Board "demo"/);
-    expect(existsSync(join(env.WALLMAP_BOARDS, "demo.wallmap"))).toBe(true);
+    expect((await wallmap("new", "demo")).out).toMatch(/Made Wall "demo"/);
+    expect(existsSync(join(env.WALLMAP_WALLS, "demo.wallmap"))).toBe(true);
     expect((await wallmap("add", "--text", "Kant")).out).toMatch(/Added Placeholder Image 1 {2}Kant/);
     expect((await wallmap("add", "Hume", "--at", "300,40", "--size", "240x100")).out).toMatch(/at 300,40 size 240x100/);
     expect((await wallmap("list")).out).toMatch(/Kant[\s\S]*Hume/);
-    expect((await wallmap("boards")).out).toMatch(/demo\.wallmap/);
+    expect((await wallmap("walls")).out).toMatch(/demo\.wallmap/);
   });
 
-  it("adds from a file, a Caption and --board, and gives a Placeholder a picture later", async () => {
+  it("adds from a file, a Caption and --wall, and gives a Placeholder a picture later", async () => {
     const { dir, wallmap } = setup();
     const file = join(dir, "kant.png");
     writeFileSync(file, png(40, 20));
-    const board = join(dir, "b.wallmap");
-    await wallmap("new", board);
-    expect((await wallmap("add", "--file", file, "--board", board)).out).toMatch(/Added Image 1 {2}kant {2}\[picture\] .* size 40x20/);
-    await wallmap("add", "--text", "Plato", "--board", board);
-    await wallmap("add", "--text", "Aristotle", "--board", board);
-    await wallmap("link", "Plato", "Aristotle", "--label", "teacher of", "--board", board);
-    const before = JSON.parse((await wallmap("show", "Plato", "--json", "--board", board)).out);
-    expect((await wallmap("picture", "Plato", "--file", file, "--board", board)).out).toMatch(/\[picture\]/);
-    const after = JSON.parse((await wallmap("show", "Plato", "--json", "--board", board)).out);
+    const wall = join(dir, "b.wallmap");
+    await wallmap("new", wall);
+    expect((await wallmap("add", "--file", file, "--wall", wall)).out).toMatch(/Added Image 1 {2}kant {2}\[picture\] .* size 40x20/);
+    await wallmap("add", "--text", "Plato", "--wall", wall);
+    await wallmap("add", "--text", "Aristotle", "--wall", wall);
+    await wallmap("link", "Plato", "Aristotle", "--label", "teacher of", "--wall", wall);
+    const before = JSON.parse((await wallmap("show", "Plato", "--json", "--wall", wall)).out);
+    expect((await wallmap("picture", "Plato", "--file", file, "--wall", wall)).out).toMatch(/\[picture\]/);
+    const after = JSON.parse((await wallmap("show", "Plato", "--json", "--wall", wall)).out);
     expect([after.image.x, after.image.y, after.image.w, after.image.h]).toEqual([before.image.x, before.image.y, before.image.w, before.image.h]);
     expect(after.links).toHaveLength(1);
   });
@@ -64,7 +64,7 @@ describe("wallmap CLI", () => {
     expect((await wallmap("redo")).out).toMatch(/^Redid: Removed Link/);
     expect((await wallmap("remove", "B")).out).toMatch(/Removed 1 Image: B/);
     expect((await wallmap("history", "--limit", "3")).out.trim().split("\n")).toHaveLength(3);
-    expect((await wallmap("history")).out).toMatch(/cli: Created Board "t"/);
+    expect((await wallmap("history")).out).toMatch(/cli: Created Wall "t"/);
   });
 
   it("stacks: create, fan, gather, top, remove, delete", async () => {
@@ -100,7 +100,7 @@ describe("wallmap CLI", () => {
 
   it("explains mistakes instead of crashing", async () => {
     const { wallmap } = setup();
-    expect((await wallmap("list")).err).toMatch(/No Board to work on/);
+    expect((await wallmap("list")).err).toMatch(/No Wall to work on/);
     await wallmap("new", "t");
     expect((await wallmap("show", "ghost")).err).toMatch(/There is no Image "ghost"/);
     expect((await wallmap("add", "--url", "ftp://x/y.png")).err).toMatch(/http and https/);
@@ -109,5 +109,15 @@ describe("wallmap CLI", () => {
     expect((await wallmap("add", "--nonsense")).code).toBe(2);
     expect((await wallmap("--help")).out).toMatch(/export-canvas/);
     expect((await wallmap("open", "--port", "99999")).err).toMatch(/--port takes a port number/);
+  });
+
+  it("still accepts the old names: --board, --this-board and the boards command", async () => {
+    const { dir, wallmap } = setup();
+    const wall = join(dir, "old.wallmap");
+    await wallmap("new", wall);
+    expect((await wallmap("add", "--text", "Hume", "--board", wall)).out).toMatch(/Added Placeholder Image 1/);
+    expect((await wallmap("list", "--board", wall)).out).toMatch(/Hume/);
+    expect((await wallmap("boards")).out).toMatch(/old\.wallmap/);
+    expect((await wallmap("settings", "--this-board", "--board", wall)).out).toMatch(/This Wall's settings/);
   });
 });

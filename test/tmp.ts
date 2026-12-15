@@ -11,7 +11,7 @@ export function tempDir(): string {
   return d;
 }
 
-/** Closes this Board (or anything with close()) when the test file ends, so its folder can be removed. */
+/** Closes this Wall (or anything with close()) when the test file ends, so its folder can be removed. */
 export function closeLater<T extends { close(): void }>(thing: T): T {
   open.push(thing);
   return thing;

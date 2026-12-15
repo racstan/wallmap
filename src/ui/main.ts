@@ -1,4 +1,4 @@
-// The Board view: state, pointer and keyboard handling, and talking to the server. Drawing is draw.ts.
+// The Wall view: state, pointer and keyboard handling, and talking to the server. Drawing is draw.ts.
 import { get, post, upload } from "./api.js";
 import { fit, lerp, pan, toWorld, zoomAt, type Camera } from "./camera.js";
 import { mountCoffee } from "./coffee.js";
@@ -7,7 +7,7 @@ import { CAPTION_STRIP, boundsOf, centre, distanceToSegment, edgePoint, hiddenIm
 import { openHome } from "./home.js";
 import { openManage, stopWallmap } from "./manage.js";
 import { createPanel, type Op } from "./panel.js";
-import { motionOn, newImageSize, prefs, remember, type BoardPrefs, type PersonalPrefs } from "./prefs.js";
+import { motionOn, newImageSize, prefs, remember, type WallPrefs, type PersonalPrefs } from "./prefs.js";
 import { openSheet, type SettingsPayload, type Value } from "./settings.js";
 import { colourBlindSafe, DARK, LIGHT, resolveTheme, type Palette, type ThemeChoice } from "./theme.js";
 
@@ -93,7 +93,7 @@ function paint(): void {
   if (!scene) return;
   const age = pulse ? performance.now() - pulse.start : 0;
   if (pulse && age >= PULSE_MS) pulse = null;
-  const opts = { showCaptions: prefs.personal.showCaptions, showLinkLabels: prefs.personal.showLinkLabels, drawLinks: prefs.board.drawLinks, placeholderPalette: prefs.board.placeholderPalette, colourBlind: prefs.personal.colourBlindPalette };
+  const opts = { showCaptions: prefs.personal.showCaptions, showLinkLabels: prefs.personal.showLinkLabels, drawLinks: prefs.wall.drawLinks, placeholderPalette: prefs.wall.placeholderPalette, colourBlind: prefs.personal.colourBlindPalette };
   const view: View = { scene, byId, camera, selection, selectedLink, hover, linkDrag, marquee, palette, opts, pulse: pulse ? { id: pulse.id, t: age / PULSE_MS } : null, picture: pictureFor, width, height, dpr };
   draw(ctx, view);
   $("hud").textContent = `${Math.round(camera.scale * 100)}%`;
@@ -145,13 +145,13 @@ function fitCamera(): Camera {
   return fit(b, width, height, 90, 1.2);
 }
 
-// ---- loading the Board
+// ---- loading the Wall
 
 async function loadScene(first = false): Promise<void> {
   const ticket = ++loadingScene;
   let next: SceneData;
   try {
-    next = await get<SceneData>("/api/board");
+    next = await get<SceneData>("/api/wall");
   } catch (e) {
     if ((e as { status?: number }).status === 409) {
       await showHome();
@@ -161,8 +161,8 @@ async function loadScene(first = false): Promise<void> {
     return;
   }
   if (ticket !== loadingScene) return;
-  const changedBoard = !scene || scene.key !== next.key;
-  if (changedBoard) {
+  const changedWall = !scene || scene.key !== next.key;
+  if (changedWall) {
     pictures.clear();
     selection = new Set();
     selectedLink = null;
@@ -173,14 +173,14 @@ async function loadScene(first = false): Promise<void> {
   scene = next;
   scene.images.sort((a, b) => a.z - b.z || a.id - b.id);
   byId = new Map(scene.images.map((i) => [i.id, i]));
-  prefs.board = { ...prefs.board, ...(scene as unknown as { settings: BoardPrefs }).settings };
+  prefs.wall = { ...prefs.wall, ...(scene as unknown as { settings: WallPrefs }).settings };
   if (pendingSelect) {
     selection = new Set(pendingSelect.filter((id) => byId.has(id)));
     selectedLink = null;
     pendingSelect = null;
   } else selection = new Set([...selection].filter((id) => byId.has(id)));
   if (selectedLink !== null && !scene.links.some((l) => l.id === selectedLink)) selectedLink = null;
-  if (changedBoard || first) camera = startCamera();
+  if (changedWall || first) camera = startCamera();
   $("name").textContent = scene.name;
   document.title = `${scene.name} - Wallmap`;
   $("counts").textContent = `${scene.images.length} Images, ${scene.links.length} Links, ${scene.stacks.length} Stacks`;
@@ -195,7 +195,7 @@ async function loadScene(first = false): Promise<void> {
   requestDraw();
 }
 
-/** Where the camera starts on a Board: its last view when the personal setting asks for that, else the whole Board. */
+/** Where the camera starts on a Wall: its last view when the personal setting asks for that, else the whole Wall. */
 function startCamera(): Camera {
   if (prefs.personal.zoomOnOpen === "last" && scene) {
     try {
@@ -210,7 +210,7 @@ function startCamera(): Camera {
 
 let viewTimer = 0;
 let lastSaved = "";
-/** Remembers where the user last looked on this Board (used when "Zoom on open" is "Last view"). */
+/** Remembers where the user last looked on this Wall (used when "Zoom on open" is "Last view"). */
 function rememberView(): void {
   if (!scene) return;
   const path = scene.path;
@@ -242,13 +242,13 @@ async function showHome(): Promise<void> {
   selectedLink = null;
   panel.render(true);
   syncPanel();
-  const haveBoard = await get<{ current: string }>("/api/home").then((h) => !!h.current).catch(() => false);
+  const haveWall = await get<{ current: string }>("/api/home").then((h) => !!h.current).catch(() => false);
   await openHome(homeEl, {
     switched: () => {
       history.replaceState(null, "", location.pathname);
       void loadScene(true);
     },
-    back: haveBoard
+    back: haveWall
       ? () => {
           history.replaceState(null, "", location.pathname);
           void loadScene();
@@ -1076,7 +1076,7 @@ async function loadSettings(): Promise<void> {
   try {
     cfg = await get<SettingsPayload>("/api/settings");
     prefs.personal = { ...prefs.personal, ...(cfg.personal as unknown as PersonalPrefs) };
-    if (cfg.board) prefs.board = { ...prefs.board, ...(cfg.board as unknown as BoardPrefs) };
+    if (cfg.wall) prefs.wall = { ...prefs.wall, ...(cfg.wall as unknown as WallPrefs) };
     applyPrefs();
     settingsSheet?.refresh();
   } catch {
@@ -1093,9 +1093,9 @@ async function savePersonal(key: string, value: Value): Promise<string> {
     return (e as Error).message;
   }
 }
-async function saveBoard(key: string, value: Value): Promise<string> {
+async function saveWall(key: string, value: Value): Promise<string> {
   try {
-    await post("/api/settings/board", { patch: { [key]: value } });
+    await post("/api/settings/wall", { patch: { [key]: value } });
     await loadScene();
     await loadSettings();
     return "";
@@ -1112,7 +1112,7 @@ function openSettings(): void {
     {
       get: () => cfg,
       savePersonal,
-      saveBoard,
+      saveWall,
       resetPersonal: async () => {
         try {
           await post("/api/settings/personal", { reset: true });
@@ -1122,9 +1122,9 @@ function openSettings(): void {
           return (e as Error).message;
         }
       },
-      resetBoard: async () => {
+      resetWall: async () => {
         try {
-          await post("/api/settings/board", { reset: true });
+          await post("/api/settings/wall", { reset: true });
           await loadScene();
           await loadSettings();
           return "";
@@ -1162,7 +1162,7 @@ function openHistory(): void {
 
 $("settingsbtn").addEventListener("click", toggleSettings);
 $("managebtn").addEventListener("click", () => (manageEl.classList.contains("open") ? (manageEl.classList.remove("open"), remember.set("wallmap-sheet", "none")) : openHistory()));
-$("boardsbtn").addEventListener("click", () => void showHome());
+$("wallsbtn").addEventListener("click", () => void showHome());
 $("fit").addEventListener("click", () => void runAction("fit"));
 $("theme").addEventListener("click", () => {
   const next = prefs.personal.theme === "auto" ? "light" : prefs.personal.theme === "light" ? "dark" : "auto";

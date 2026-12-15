@@ -1,4 +1,4 @@
-export { Board, BoardError, type Image, type Link, type Stack, type Scene } from "./board.js";
+export { Wall, WallError, type Image, type Link, type Stack, type Scene } from "./wall.js";
 export { exportCanvas, importCanvas } from "./canvas.js";
 export { imageInfo, type ImageInfo } from "./images/info.js";
 export { createMcpServer } from "./mcp/server.js";

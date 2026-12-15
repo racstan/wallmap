@@ -1,6 +1,6 @@
 # Wallmap
 
-A local-first board of Images. A **Board** is an infinite canvas kept as one SQLite `.wallmap` file on your computer. Put pictures on it (or just a Caption, which becomes a **Placeholder Image** you can give a picture later), draw **Links** between them, and pile them into **Stacks**. Use it from the browser, the terminal, or an AI. Every edit is a recorded **Change** that can be undone.
+A local-first wall of Images. A **Wall** is an infinite canvas kept as one SQLite `.wallmap` file on your computer. Put pictures on it (or just a Caption, which becomes a **Placeholder Image** you can give a picture later), draw **Links** between them, and pile them into **Stacks**. Use it from the browser, the terminal, or an AI. Every edit is a recorded **Change** that can be undone.
 
 Backdrops (one large picture under everything, such as a world outline) are planned, not in v0.1.
 
@@ -29,7 +29,7 @@ The dashboard runs at `http://127.0.0.1:27896` (this port is reserved for Wallma
 - Drop or paste pictures, or paste a picture address (it is downloaded once and kept in the file).
 - Drag from the dot on an Image's edge to another Image to draw a Link; double-click a Link to label it.
 - Select several Images and **Make Stack**; fan it out or gather it again.
-- Ctrl+Z undoes, Ctrl+Shift+Z redoes. The page follows your system's light or dark theme and updates live when the CLI or an AI changes the Board.
+- Ctrl+Z undoes, Ctrl+Shift+Z redoes. The page follows your system's light or dark theme and updates live when the CLI or an AI changes the Wall.
 
 ## From the terminal
 
@@ -45,7 +45,7 @@ wallmap export-canvas philosophers.canvas  # JSON Canvas 1.0, pictures in a fold
 wallmap --help
 ```
 
-Commands act on the last Board used, or on `--board <file>`. Images are named by id or Caption.
+Commands act on the last Wall used, or on `--wall <file>`. Images are named by id or Caption.
 
 ## From an AI
 
@@ -53,7 +53,7 @@ Commands act on the last Board used, or on `--board <file>`. Images are named by
 claude mcp add wallmap -- wallmap mcp
 ```
 
-The AI gets a few grouped tools (boards, images, links, stacks, batch, history). Every write is a Change by `mcp`, and an open dashboard shows it live. See [docs/architecture/mcp.md](docs/architecture/mcp.md).
+The AI gets a few grouped tools (walls, images, links, stacks, batch, history). Every write is a Change by `mcp`, and an open dashboard shows it live. See [docs/architecture/mcp.md](docs/architecture/mcp.md).
 
 ## More
 

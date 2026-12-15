@@ -1,14 +1,14 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Board, BoardError } from "../src/board.js";
+import { Wall, WallError } from "../src/wall.js";
 import { pictureFromBytes } from "../src/images/source.js";
 import { png } from "./pictures.js";
 import { closeLater, tempDir } from "./tmp.js";
 
-const fresh = (actor: "cli" | "mcp" | "dashboard" = "cli") => closeLater(Board.create(join(tempDir(), "t.wallmap"), "Test", actor));
+const fresh = (actor: "cli" | "mcp" | "dashboard" = "cli") => closeLater(Wall.create(join(tempDir(), "t.wallmap"), "Test", actor));
 const pic = (w = 8, h = 6, shade = 120) => pictureFromBytes(png(w, h, shade));
 
-describe("Board", () => {
+describe("Wall", () => {
   it("adds Placeholder Images and picture Images, and finds them by id or Caption", () => {
     const b = fresh();
     const kant = b.addImage({ caption: "Kant" });
@@ -19,7 +19,7 @@ describe("Board", () => {
     expect([p.x, p.y, p.w, p.h]).toEqual([10, 20, 100, 50]);
     expect(b.find("kant").id).toBe(kant.id);
     expect(b.find(`I${p.id}`).caption).toBe("Hume");
-    expect(() => b.find("nobody")).toThrow(BoardError);
+    expect(() => b.find("nobody")).toThrow(WallError);
     expect(() => b.addImage({})).toThrow(/picture or a Caption/);
     b.addImage({ caption: "Kant" });
     expect(() => b.find("Kant")).toThrow(/More than one/);
@@ -79,7 +79,7 @@ describe("Board", () => {
     expect(b.image(a.id).caption).toBe("A");
   });
 
-  it("the Board's creation cannot be undone, and each Change records who made it", () => {
+  it("the Wall's creation cannot be undone, and each Change records who made it", () => {
     const b = fresh("mcp");
     expect(() => b.undo()).toThrow(/Nothing to undo/);
     b.addImage({ caption: "x" });
@@ -194,13 +194,13 @@ describe("Board", () => {
 
   it("opens again from the file", () => {
     const path = join(tempDir(), "again.wallmap");
-    const first = Board.create(path, "Again", "cli");
+    const first = Wall.create(path, "Again", "cli");
     first.addImage({ caption: "kept" });
     first.close();
-    const b = closeLater(Board.open(path, "cli"));
+    const b = closeLater(Wall.open(path, "cli"));
     expect(b.name).toBe("Again");
     expect(b.images()[0]!.caption).toBe("kept");
-    expect(() => Board.create(path, "Again", "cli")).toThrow(/already exists/);
-    expect(() => Board.open(join(tempDir(), "no.wallmap"), "cli")).toThrow(/No Board/);
+    expect(() => Wall.create(path, "Again", "cli")).toThrow(/already exists/);
+    expect(() => Wall.open(join(tempDir(), "no.wallmap"), "cli")).toThrow(/No Wall/);
   });
 });

@@ -130,7 +130,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     return [
       closer(),
       el("h2", "New Image"),
-      el("p", "Type a Caption to make a Placeholder Image, or choose pictures. You can also drop or paste pictures onto the Board."),
+      el("p", "Type a Caption to make a Placeholder Image, or choose pictures. You can also drop or paste pictures onto the Wall."),
       field("Caption", row),
       field("Pictures", filePicker("Pictures…", true, (files) => void deps.addFiles(files))),
     ];

@@ -1,4 +1,4 @@
-// A Board's .wallmap file: one SQLite database (ADR 0002). Every write goes through change(), which
+// A Wall's .wallmap file: one SQLite database (ADR 0002). Every write goes through change(), which
 // runs it in one transaction and records a Change with the row images needed to undo and redo it.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -22,11 +22,11 @@ export interface RowOp {
   after: Row | null;
 }
 
-export class BoardFileError extends Error {}
+export class WallFileError extends Error {}
 
 const TABLES = new Set<string>(TRACKED_TABLES);
 
-export class BoardFile {
+export class WallFile {
   readonly path: string;
   readonly db: DatabaseSyncType;
   private ops: RowOp[] | null = null;
@@ -46,41 +46,41 @@ export class BoardFile {
     return statement;
   }
 
-  /** Makes a new Board file; refuses to overwrite an existing file. */
-  static create(path: string, name: string, actor: Actor): BoardFile {
+  /** Makes a new Wall file; refuses to overwrite an existing file. */
+  static create(path: string, name: string, actor: Actor): WallFile {
     const full = resolve(path);
-    if (existsSync(full)) throw new BoardFileError(`${full} already exists. Open it, or pick another file name.`);
-    const file = new BoardFile(full, new (sqlite().DatabaseSync)(full));
+    if (existsSync(full)) throw new WallFileError(`${full} already exists. Open it, or pick another file name.`);
+    const file = new WallFile(full, new (sqlite().DatabaseSync)(full));
     file.db.exec(SCHEMA);
     file.db.exec(`PRAGMA user_version = ${FORMAT_VERSION}`);
-    file.change(actor, `Created Board "${name}"`, (w) => {
+    file.change(actor, `Created Wall "${name}"`, (w) => {
       w.insert("meta", { key: "name", value: name });
       w.insert("meta", { key: "format", value: String(FORMAT_VERSION) });
     });
     return file;
   }
 
-  static open(path: string): BoardFile {
+  static open(path: string): WallFile {
     const full = resolve(path);
-    if (!existsSync(full)) throw new BoardFileError(`No Board at ${full}. Make one with: wallmap new ${path}`);
+    if (!existsSync(full)) throw new WallFileError(`No Wall at ${full}. Make one with: wallmap new ${path}`);
     let db: DatabaseSyncType;
     try {
       db = new (sqlite().DatabaseSync)(full);
       const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
       if (version > FORMAT_VERSION) {
         db.close();
-        throw new BoardFileError(`${full} was made by a newer Wallmap (format ${version}); update Wallmap to open it.`);
+        throw new WallFileError(`${full} was made by a newer Wallmap (format ${version}); update Wallmap to open it.`);
       }
       const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").get();
       if (!hasMeta) {
         db.close();
-        throw new BoardFileError(`${full} is not a Wallmap Board.`);
+        throw new WallFileError(`${full} is not a Wallmap Wall.`);
       }
     } catch (error) {
-      if (error instanceof BoardFileError) throw error;
-      throw new BoardFileError(`${full} is not a Wallmap Board (${(error as Error).message}).`);
+      if (error instanceof WallFileError) throw error;
+      throw new WallFileError(`${full} is not a Wallmap Wall (${(error as Error).message}).`);
     }
-    return new BoardFile(full, db);
+    return new WallFile(full, db);
   }
 
   close(): void {
@@ -88,7 +88,7 @@ export class BoardFile {
   }
 
   get name(): string {
-    return this.meta("name") ?? "Untitled Board";
+    return this.meta("name") ?? "Untitled Wall";
   }
 
   meta(key: string): string | undefined {
@@ -120,7 +120,7 @@ export class BoardFile {
   change<T>(actor: Actor, summary: string, fn: (w: Writer) => T): T {
     if (this.ops) {
       if (this.joined) return fn(new Writer(this));
-      throw new Error("A Change is already running on this Board.");
+      throw new Error("A Change is already running on this Wall.");
     }
     this.ops = [];
     this.db.exec("BEGIN IMMEDIATE");
@@ -143,7 +143,7 @@ export class BoardFile {
     }
   }
 
-  /** Runs fn as ONE Change: every Change its Board calls would make joins it. */
+  /** Runs fn as ONE Change: every Change its Wall calls would make joins it. */
   batch<T>(actor: Actor, summary: string, fn: () => T): T {
     return this.change(actor, summary, () => {
       this.joined = true;
@@ -169,14 +169,14 @@ export class BoardFile {
 
   /** @internal */
   record(op: RowOp): void {
-    if (!this.ops) throw new Error("Writes to a Board must happen inside change().");
+    if (!this.ops) throw new Error("Writes to a Wall must happen inside change().");
     this.ops.push(op);
   }
 }
 
 /** The writes a Change may make. Each one is recorded so it can be undone. */
 export class Writer {
-  constructor(private readonly file: BoardFile) {}
+  constructor(private readonly file: WallFile) {}
 
   /** Inserts a row; give `id` only to put back a row an undo restores. Returns its id. */
   insert(table: TrackedTable, values: Record<string, Value | undefined>): number {

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Board } from "../src/board.js";
+import { Wall } from "../src/wall.js";
 import { isLocalHost, startServer, type RunningServer } from "../src/server/server.js";
 import { png } from "./pictures.js";
 import { closeLater, tempDir } from "./tmp.js";
@@ -10,16 +10,16 @@ afterEach(async () => {
   for (const s of running.splice(0)) await s.close();
 });
 
-async function serve(withBoard = true) {
+async function serve(withWall = true) {
   const dir = tempDir();
   const path = join(dir, "s.wallmap");
-  if (withBoard) {
-    const b = Board.create(path, "Served", "cli");
+  if (withWall) {
+    const b = Wall.create(path, "Served", "cli");
     b.addImage({ caption: "First" });
     b.close();
   }
-  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_BOARDS: join(dir, "boards") };
-  const server = await startServer({ boardPath: withBoard ? path : undefined, port: 0, pollMs: 50, env, uiDir: join(dir, "ui") });
+  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_WALLS: join(dir, "walls") };
+  const server = await startServer({ wallPath: withWall ? path : undefined, port: 0, pollMs: 50, env, uiDir: join(dir, "ui") });
   running.push(server);
   const origin = server.url.replace(/\/$/, "");
   const get = (route: string, headers: Record<string, string> = {}) => fetch(origin + route, { headers });
@@ -29,15 +29,15 @@ async function serve(withBoard = true) {
 }
 
 describe("dashboard server", () => {
-  it("answers ping and serves the Board as JSON", async () => {
+  it("answers ping and serves the Wall as JSON", async () => {
     const { get, path } = await serve();
-    const ping = (await (await get("/api/ping")).json()) as { wallmap: boolean; board: string };
+    const ping = (await (await get("/api/ping")).json()) as { wallmap: boolean; wall: string };
     expect(ping.wallmap).toBe(true);
-    expect(ping.board).toBe(path);
-    const board = (await (await get("/api/board")).json()) as { name: string; images: { caption: string }[]; canUndo: boolean };
-    expect(board.name).toBe("Served");
-    expect(board.images.map((i) => i.caption)).toEqual(["First"]);
-    expect(board.canUndo).toBe(true);
+    expect(ping.wall).toBe(path);
+    const wall = (await (await get("/api/wall")).json()) as { name: string; images: { caption: string }[]; canUndo: boolean };
+    expect(wall.name).toBe("Served");
+    expect(wall.images.map((i) => i.caption)).toEqual(["First"]);
+    expect(wall.canUndo).toBe(true);
   });
 
   it("refuses other Host names and writes without the page's Origin and token", async () => {
@@ -46,20 +46,20 @@ describe("dashboard server", () => {
     expect((await post("/api/ops", { ops: [{ op: "add_image", caption: "x" }] }, {})).status).toBe(403);
     expect((await post("/api/ops", { ops: [{ op: "add_image", caption: "x" }] }, { origin: "http://evil.example", "x-wallmap-token": server.token })).status).toBe(403);
     expect((await post("/api/ops", { ops: [{ op: "add_image", caption: "x" }] }, { origin, "x-wallmap-token": "wrong" })).status).toBe(403);
-    expect(((await (await get("/api/board")).json()) as { images: unknown[] }).images).toHaveLength(1);
+    expect(((await (await get("/api/wall")).json()) as { images: unknown[] }).images).toHaveLength(1);
   });
 
   it("applies ops as one Change by dashboard, with undo and redo", async () => {
     const { get, post, path } = await serve();
     const r = await post("/api/ops", { summary: "Two", ops: [{ op: "add_image", caption: "A", as: "a", x: 0, y: 0 }, { op: "add_image", caption: "B", x: 300, y: 0 }, { op: "link", from: "@a", to: "B" }] });
     expect(r.status).toBe(200);
-    const board = closeLater(Board.open(path, "cli"));
-    expect(board.history()[0]).toMatchObject({ actor: "dashboard", summary: "Two" });
-    expect(board.images()).toHaveLength(3);
+    const wall = closeLater(Wall.open(path, "cli"));
+    expect(wall.history()[0]).toMatchObject({ actor: "dashboard", summary: "Two" });
+    expect(wall.images()).toHaveLength(3);
     expect((await (await post("/api/undo", {})).json()) as { summary: string }).toEqual({ summary: "Two" });
-    expect(((await (await get("/api/board")).json()) as { images: unknown[] }).images).toHaveLength(1);
+    expect(((await (await get("/api/wall")).json()) as { images: unknown[] }).images).toHaveLength(1);
     expect((await post("/api/redo", {})).status).toBe(200);
-    expect(((await (await get("/api/board")).json()) as { images: unknown[]; canRedo: boolean }).images).toHaveLength(3);
+    expect(((await (await get("/api/wall")).json()) as { images: unknown[]; canRedo: boolean }).images).toHaveLength(3);
     expect((await post("/api/redo", {})).status).toBe(400);
     expect((await post("/api/ops", { ops: [{ op: "caption", image: "ghost", caption: "x" }] })).status).toBe(400);
     expect((await post("/api/ops", { ops: [] })).status).toBe(400);
@@ -70,8 +70,8 @@ describe("dashboard server", () => {
     const bytes = png(12, 7);
     const up = await fetch(`${origin}/api/upload?caption=Pic&x=5&y=6`, { method: "POST", headers: { origin, "x-wallmap-token": server.token }, body: bytes });
     expect(up.status).toBe(200);
-    const board = (await (await get("/api/board")).json()) as { images: { caption: string; pictureId: number | null; x: number; y: number; pw: number; ph: number }[] };
-    const pic = board.images.find((i) => i.caption === "Pic")!;
+    const wall = (await (await get("/api/wall")).json()) as { images: { caption: string; pictureId: number | null; x: number; y: number; pw: number; ph: number }[] };
+    const pic = wall.images.find((i) => i.caption === "Pic")!;
     expect([pic.x, pic.y, pic.pw, pic.ph]).toEqual([5, 6, 12, 7]);
     const img = await get(`/api/picture/${pic.pictureId}`);
     expect(img.headers.get("content-type")).toBe("image/png");
@@ -95,7 +95,7 @@ describe("dashboard server", () => {
       }
     };
     await read(/event: hello/);
-    const other = Board.open(path, "cli");
+    const other = Wall.open(path, "cli");
     other.addImage({ caption: "From the CLI" });
     other.close();
     await read(/event: change/);
@@ -103,13 +103,13 @@ describe("dashboard server", () => {
     expect(seen).toMatch(/event: change/);
   });
 
-  it("home mode: no Board open, then make and open Boards", async () => {
+  it("home mode: no Wall open, then make and open Walls", async () => {
     const { get, post, dir } = await serve(false);
-    expect((await get("/api/board")).status).toBe(409);
+    expect((await get("/api/wall")).status).toBe(409);
     expect((await post("/api/ops", { ops: [{ op: "add_image", caption: "x" }] })).status).toBe(409);
     const made = (await (await post("/api/home/new", { name: "Fresh" })).json()) as { path: string };
-    expect(made.path).toBe(join(dir, "boards", "Fresh.wallmap"));
-    expect(((await (await get("/api/board")).json()) as { name: string }).name).toBe("Fresh");
+    expect(made.path).toBe(join(dir, "walls", "Fresh.wallmap"));
+    expect(((await (await get("/api/wall")).json()) as { name: string }).name).toBe("Fresh");
     const home = (await (await get("/api/home")).json()) as { recent: { name: string }[]; folder: string };
     expect(home.recent.map((r) => r.name)).toContain("Fresh");
     expect((await post("/api/home/open", { path: join(dir, "nope.wallmap") })).status).toBe(400);

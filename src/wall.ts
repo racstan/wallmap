@@ -1,12 +1,12 @@
-// A Board: Images, Links and Stacks on an infinite canvas, kept in one .wallmap file. Every write
-// is one Change (BoardFile.change), so it is recorded with who made it and can be undone and redone.
-import { BoardFile, BoardFileError, type Actor } from "./store/boardFile.js";
+// A Wall: Images, Links and Stacks on an infinite canvas, kept in one .wallmap file. Every write
+// is one Change (WallFile.change), so it is recorded with who made it and can be undone and redone.
+import { WallFile, WallFileError, type Actor } from "./store/wallFile.js";
 import { canRedo, canUndo, listChanges, redo as redoChange, undo as undoChange, type ChangeInfo } from "./history.js";
 import { parseColour } from "./model/colour.js";
 import type { Picture } from "./images/source.js";
-import { BOARD, checkValue, defaults, isPersonalKey, SettingsError, type SettingValue } from "./settings/spec.js";
+import { WALL, checkValue, defaults, isPersonalKey, SettingsError, type SettingValue } from "./settings/spec.js";
 
-export class BoardError extends Error {}
+export class WallError extends Error {}
 
 export interface Image {
   id: number;
@@ -46,8 +46,8 @@ export interface PictureInfo {
   height: number;
 }
 
-/** The Board's own settings (docs/architecture/settings.md); stored in the file, changed as Changes. */
-export interface BoardSettings {
+/** The Wall's own settings (docs/architecture/settings.md); stored in the file, changed as Changes. */
+export interface WallSettings {
   name: string;
   description: string;
   /** "auto", or one #RRGGBB colour for every Placeholder Image without a colour of its own. */
@@ -58,7 +58,7 @@ export interface BoardSettings {
 /** What the dashboard draws from. */
 export interface Scene {
   name: string;
-  settings: BoardSettings;
+  settings: WallSettings;
   changeId: number;
   images: (Image & { pw: number; ph: number })[];
   links: Link[];
@@ -86,21 +86,21 @@ export const MIN_SIDE = 16;
 type ImageRow = { id: number; caption: string; x: number; y: number; w: number; h: number; z: number; color: string | null; stack_id: number | null; picture_id: number | null };
 const toImage = (r: ImageRow): Image => ({ id: r.id, caption: r.caption, x: r.x, y: r.y, w: r.w, h: r.h, z: r.z, color: r.color, stackId: r.stack_id, pictureId: r.picture_id });
 
-export class Board {
-  readonly file: BoardFile;
+export class Wall {
+  readonly file: WallFile;
   readonly actor: Actor;
 
-  private constructor(file: BoardFile, actor: Actor) {
+  private constructor(file: WallFile, actor: Actor) {
     this.file = file;
     this.actor = actor;
   }
 
-  static create(path: string, name: string, actor: Actor): Board {
-    return new Board(BoardFile.create(path, name, actor), actor);
+  static create(path: string, name: string, actor: Actor): Wall {
+    return new Wall(WallFile.create(path, name, actor), actor);
   }
 
-  static open(path: string, actor: Actor): Board {
-    return new Board(BoardFile.open(path), actor);
+  static open(path: string, actor: Actor): Wall {
+    return new Wall(WallFile.open(path), actor);
   }
 
   get path(): string {
@@ -121,7 +121,7 @@ export class Board {
 
   image(id: number): Image {
     const row = this.file.get<ImageRow>("images", id);
-    if (!row) throw new BoardError(`There is no Image ${id} on this Board.`);
+    if (!row) throw new WallError(`There is no Image ${id} on this Wall.`);
     return toImage(row);
   }
 
@@ -141,8 +141,8 @@ export class Board {
     const byId = /^S?(\d+)$/i.exec(text);
     const found = (byId && all.find((s) => s.id === Number(byId[1]))) || all.filter((s) => s.name.toLowerCase() === text.toLowerCase());
     const list = Array.isArray(found) ? found : [found];
-    if (list.length === 0) throw new BoardError(`There is no Stack "${text}" on this Board.`);
-    if (list.length > 1) throw new BoardError(`More than one Stack is called "${text}"; use its id (S${list.map((s) => s.id).join(" or S")}).`);
+    if (list.length === 0) throw new WallError(`There is no Stack "${text}" on this Wall.`);
+    if (list.length > 1) throw new WallError(`More than one Stack is called "${text}"; use its id (S${list.map((s) => s.id).join(" or S")}).`);
     return list[0]!;
   }
 
@@ -165,8 +165,8 @@ export class Board {
     }
     const named = images.filter((i) => i.caption.toLowerCase() === text.toLowerCase());
     if (named.length === 1) return named[0]!;
-    if (named.length > 1) throw new BoardError(`More than one Image is called "${text}"; use an id (${named.map((i) => i.id).join(", ")}).`);
-    throw new BoardError(`There is no Image "${text}" on this Board. See them with: wallmap list`);
+    if (named.length > 1) throw new WallError(`More than one Image is called "${text}"; use an id (${named.map((i) => i.id).join(", ")}).`);
+    throw new WallError(`There is no Image "${text}" on this Wall. See them with: wallmap list`);
   }
 
   findMany(who: (string | number)[]): Image[] {
@@ -206,14 +206,14 @@ export class Board {
 
   addImage(input: AddImageInput): Image {
     const caption = (input.caption ?? "").trim();
-    if (!input.picture && !caption) throw new BoardError("An Image needs a picture or a Caption.");
+    if (!input.picture && !caption) throw new WallError("An Image needs a picture or a Caption.");
     let [w, h] = input.picture ? fitSide(input.picture.width, input.picture.height, PICTURE_SIDE) : PLACEHOLDER_SIZE;
     if (input.w !== undefined && input.h !== undefined) [w, h] = [input.w, input.h];
     else if (input.w !== undefined) [w, h] = [input.w, (input.w * h) / w];
     else if (input.h !== undefined) [w, h] = [(input.h * w) / h, input.h];
-    if (!(w >= 1 && h >= 1)) throw new BoardError("An Image must be at least 1 wide and 1 high.");
+    if (!(w >= 1 && h >= 1)) throw new WallError("An Image must be at least 1 wide and 1 high.");
     const color = input.color === undefined ? null : parseColour(input.color);
-    if (input.color !== undefined && !color) throw new BoardError(`"${input.color}" is not a colour. Use a name (blue) or #rrggbb.`);
+    if (input.color !== undefined && !color) throw new WallError(`"${input.color}" is not a colour. Use a name (blue) or #rrggbb.`);
     const [fx, fy] = this.freeSpot(w);
     const x = input.x ?? fx;
     const y = input.y ?? fy;
@@ -235,7 +235,7 @@ export class Board {
   setColour(who: string | number, colour: string | null): Image {
     const i = this.find(who);
     const c = colour === null ? null : parseColour(colour);
-    if (colour !== null && !c) throw new BoardError(`"${colour}" is not a colour. Use a name (blue) or #rrggbb.`);
+    if (colour !== null && !c) throw new WallError(`"${colour}" is not a colour. Use a name (blue) or #rrggbb.`);
     this.file.change(this.actor, `Coloured "${i.caption || i.id}" ${c ?? "automatic"}`, (w) => w.update("images", i.id, { color: c }));
     return this.image(i.id);
   }
@@ -246,7 +246,7 @@ export class Board {
     const all = this.withStacks(picked);
     const anchor = picked[0]!;
     const [dx, dy] = "dx" in to ? [to.dx, to.dy] : [to.x - anchor.x, to.y - anchor.y];
-    if (![dx, dy].every(Number.isFinite)) throw new BoardError("A position must be numbers.");
+    if (![dx, dy].every(Number.isFinite)) throw new WallError("A position must be numbers.");
     const label = picked.length === 1 ? `"${anchor.caption || anchor.id}"` : `${picked.length} Images`;
     this.file.change(this.actor, `Moved ${label}`, (w) => {
       for (const i of all) w.update("images", i.id, { x: i.x + dx, y: i.y + dy });
@@ -266,10 +266,10 @@ export class Board {
   resize(who: string | number, size: { w?: number; h?: number }): Image {
     const i = this.find(who);
     let { w, h } = size;
-    if (w === undefined && h === undefined) throw new BoardError("Give a width, a height, or both.");
+    if (w === undefined && h === undefined) throw new WallError("Give a width, a height, or both.");
     if (w === undefined) w = (h! * i.w) / i.h;
     if (h === undefined) h = (w * i.h) / i.w;
-    if (!(w >= MIN_SIDE && h >= MIN_SIDE)) throw new BoardError(`An Image must be at least ${MIN_SIDE} wide and ${MIN_SIDE} high.`);
+    if (!(w >= MIN_SIDE && h >= MIN_SIDE)) throw new WallError(`An Image must be at least ${MIN_SIDE} wide and ${MIN_SIDE} high.`);
     this.file.change(this.actor, `Resized "${i.caption || i.id}" to ${round(w)}x${round(h)}`, (wr) => wr.update("images", i.id, { w, h }));
     return this.image(i.id);
   }
@@ -277,7 +277,7 @@ export class Board {
   /** Sets position and size together (the dashboard's resize handles). */
   place(who: string | number, box: { x: number; y: number; w: number; h: number }): Image {
     const i = this.find(who);
-    if (!(box.w >= MIN_SIDE && box.h >= MIN_SIDE)) throw new BoardError(`An Image must be at least ${MIN_SIDE} wide and ${MIN_SIDE} high.`);
+    if (!(box.w >= MIN_SIDE && box.h >= MIN_SIDE)) throw new WallError(`An Image must be at least ${MIN_SIDE} wide and ${MIN_SIDE} high.`);
     this.file.change(this.actor, `Resized "${i.caption || i.id}"`, (w) => w.update("images", i.id, box));
     return this.image(i.id);
   }
@@ -328,10 +328,10 @@ export class Board {
   link(from: string | number, to: string | number, opts: { label?: string; color?: string } = {}): Link {
     const a = this.find(from);
     const b = this.find(to);
-    if (a.id === b.id) throw new BoardError("A Link needs two different Images.");
-    if (this.links().some((l) => l.from === a.id && l.to === b.id)) throw new BoardError(`There is already a Link from "${a.caption}" to "${b.caption}". Change it with: wallmap link ... --label`);
+    if (a.id === b.id) throw new WallError("A Link needs two different Images.");
+    if (this.links().some((l) => l.from === a.id && l.to === b.id)) throw new WallError(`There is already a Link from "${a.caption}" to "${b.caption}". Change it with: wallmap link ... --label`);
     const color = opts.color === undefined ? null : parseColour(opts.color);
-    if (opts.color !== undefined && !color) throw new BoardError(`"${opts.color}" is not a colour. Use a name (blue) or #rrggbb.`);
+    if (opts.color !== undefined && !color) throw new WallError(`"${opts.color}" is not a colour. Use a name (blue) or #rrggbb.`);
     const id = this.file.change(this.actor, `Linked "${a.caption || a.id}" to "${b.caption || b.id}"${opts.label ? ` (${opts.label})` : ""}`, (w) =>
       w.insert("links", { from_id: a.id, to_id: b.id, label: (opts.label ?? "").trim(), color }),
     );
@@ -341,12 +341,12 @@ export class Board {
   /** Changes a Link's label or colour (null clears the colour). */
   updateLink(id: number, opts: { label?: string; color?: string | null }): Link {
     const l = this.links().find((x) => x.id === id);
-    if (!l) throw new BoardError(`There is no Link ${id}.`);
+    if (!l) throw new WallError(`There is no Link ${id}.`);
     const patch: Record<string, string | null> = {};
     if (opts.label !== undefined) patch.label = opts.label.trim();
     if (opts.color !== undefined) {
       const c = opts.color === null ? null : parseColour(opts.color);
-      if (opts.color !== null && !c) throw new BoardError(`"${opts.color}" is not a colour. Use a name (blue) or #rrggbb.`);
+      if (opts.color !== null && !c) throw new WallError(`"${opts.color}" is not a colour. Use a name (blue) or #rrggbb.`);
       patch.color = c;
     }
     this.file.change(this.actor, `Changed Link ${id}`, (w) => w.update("links", id, patch));
@@ -357,7 +357,7 @@ export class Board {
     const a = this.find(from);
     const b = this.find(to);
     const l = this.links().find((x) => x.from === a.id && x.to === b.id);
-    if (!l) throw new BoardError(`There is no Link from "${a.caption}" to "${b.caption}".`);
+    if (!l) throw new WallError(`There is no Link from "${a.caption}" to "${b.caption}".`);
     return l;
   }
 
@@ -368,7 +368,7 @@ export class Board {
   }
 
   removeLink(id: number): void {
-    if (!this.links().some((l) => l.id === id)) throw new BoardError(`There is no Link ${id}.`);
+    if (!this.links().some((l) => l.id === id)) throw new WallError(`There is no Link ${id}.`);
     this.file.change(this.actor, `Removed Link ${id}`, (w) => w.delete("links", id));
   }
 
@@ -376,11 +376,11 @@ export class Board {
 
   createStack(name: string, who: (string | number)[]): Stack {
     const picked = this.findMany(who);
-    if (!name.trim()) throw new BoardError("A Stack needs a name.");
-    if (picked.length < 2) throw new BoardError("A Stack needs at least two Images.");
-    if (this.stacks().some((s) => s.name.toLowerCase() === name.trim().toLowerCase())) throw new BoardError(`There is already a Stack called "${name}".`);
+    if (!name.trim()) throw new WallError("A Stack needs a name.");
+    if (picked.length < 2) throw new WallError("A Stack needs at least two Images.");
+    if (this.stacks().some((s) => s.name.toLowerCase() === name.trim().toLowerCase())) throw new WallError(`There is already a Stack called "${name}".`);
     const taken = picked.find((i) => i.stackId !== null);
-    if (taken) throw new BoardError(`"${taken.caption || taken.id}" is already in a Stack. Take it out first: wallmap stack remove`);
+    if (taken) throw new WallError(`"${taken.caption || taken.id}" is already in a Stack. Take it out first: wallmap stack remove`);
     const top = [...picked].sort((a, b) => b.z - a.z)[0]!;
     const id = this.file.change(this.actor, `Made Stack "${name.trim()}" of ${picked.length} Images`, (w) => {
       const sid = w.insert("stacks", { name: name.trim(), top_id: top.id, fanned: 0 });
@@ -394,7 +394,7 @@ export class Board {
     const s = this.stack(stack);
     const picked = this.findMany(who);
     const taken = picked.find((i) => i.stackId !== null);
-    if (taken) throw new BoardError(`"${taken.caption || taken.id}" is already in a Stack.`);
+    if (taken) throw new WallError(`"${taken.caption || taken.id}" is already in a Stack.`);
     this.file.change(this.actor, `Added ${picked.length} Image${picked.length === 1 ? "" : "s"} to Stack "${s.name}"`, (w) => {
       for (const i of picked) w.update("images", i.id, { stack_id: s.id });
     });
@@ -404,7 +404,7 @@ export class Board {
   /** Takes Images out of their Stacks; a Stack left with fewer than two Images is dissolved. */
   removeFromStack(who: (string | number)[]): void {
     const picked = this.findMany(who).filter((i) => i.stackId !== null);
-    if (picked.length === 0) throw new BoardError("None of those Images is in a Stack.");
+    if (picked.length === 0) throw new WallError("None of those Images is in a Stack.");
     const out = new Set(picked.map((i) => i.id));
     this.file.change(this.actor, `Took ${picked.length} Image${picked.length === 1 ? "" : "s"} out of a Stack`, (w) => {
       for (const s of this.stacks()) {
@@ -431,14 +431,14 @@ export class Board {
   setStackTop(stack: string | number, who: string | number): Stack {
     const s = this.stack(stack);
     const i = this.find(who);
-    if (i.stackId !== s.id) throw new BoardError(`"${i.caption}" is not in Stack "${s.name}".`);
+    if (i.stackId !== s.id) throw new WallError(`"${i.caption}" is not in Stack "${s.name}".`);
     this.file.change(this.actor, `Put "${i.caption || i.id}" on top of Stack "${s.name}"`, (w) => w.update("stacks", s.id, { top_id: i.id }));
     return this.stack(s.id);
   }
 
   renameStack(stack: string | number, name: string): Stack {
     const s = this.stack(stack);
-    if (!name.trim()) throw new BoardError("A Stack needs a name.");
+    if (!name.trim()) throw new WallError("A Stack needs a name.");
     this.file.change(this.actor, `Renamed Stack "${s.name}" to "${name.trim()}"`, (w) => w.update("stacks", s.id, { name: name.trim() }));
     return this.stack(s.id);
   }
@@ -472,67 +472,67 @@ export class Board {
     return this.stack(s.id);
   }
 
-  // ---- Board
+  // ---- Wall
 
   rename(name: string): void {
-    if (!name.trim()) throw new BoardError("A Board needs a name.");
-    this.file.change(this.actor, `Renamed the Board to "${name.trim()}"`, (w) => {
+    if (!name.trim()) throw new WallError("A Wall needs a name.");
+    this.file.change(this.actor, `Renamed the Wall to "${name.trim()}"`, (w) => {
       const row = this.file.one<{ id: number }>("SELECT id FROM meta WHERE key = 'name'");
       if (row) w.update("meta", row.id, { value: name.trim() });
       else w.insert("meta", { key: "name", value: name.trim() });
     });
   }
 
-  /** The Board's settings: what is stored, else the defaults. */
-  settings(): BoardSettings {
-    const out: Record<string, SettingValue> = { ...defaults(BOARD), name: this.name };
-    for (const key of Object.keys(BOARD)) {
+  /** The Wall's settings: what is stored, else the defaults. */
+  settings(): WallSettings {
+    const out: Record<string, SettingValue> = { ...defaults(WALL), name: this.name };
+    for (const key of Object.keys(WALL)) {
       if (key === "name") continue;
       const raw = this.file.meta(`s_${key}`);
       if (raw === undefined) continue;
       try {
-        out[key] = checkValue(BOARD, key, JSON.parse(raw));
+        out[key] = checkValue(WALL, key, JSON.parse(raw));
       } catch {
         // a stored value that no longer fits means the default
       }
     }
-    return out as unknown as BoardSettings;
+    return out as unknown as WallSettings;
   }
 
-  /** Changes some Board settings as ONE Change (values checked first, all or none). An AI may call this; personal settings are refused. */
-  setSettings(patch: Record<string, unknown>): BoardSettings {
+  /** Changes some Wall settings as ONE Change (values checked first, all or none). An AI may call this; personal settings are refused. */
+  setSettings(patch: Record<string, unknown>): WallSettings {
     const checked: Record<string, SettingValue> = {};
     for (const [key, value] of Object.entries(patch)) {
-      if (isPersonalKey(key)) throw new BoardError(`"${key}" is a personal setting. Only the person using Wallmap can change it (Settings in the page, or wallmap settings --personal).`);
+      if (isPersonalKey(key)) throw new WallError(`"${key}" is a personal setting. Only the person using Wallmap can change it (Settings in the page, or wallmap settings --personal).`);
       try {
-        checked[key] = checkValue(BOARD, key, value);
+        checked[key] = checkValue(WALL, key, value);
       } catch (error) {
-        if (error instanceof SettingsError) throw new BoardError(error.message);
+        if (error instanceof SettingsError) throw new WallError(error.message);
         throw error;
       }
     }
-    if (checked.name !== undefined && !String(checked.name).trim()) throw new BoardError("A Board needs a name.");
+    if (checked.name !== undefined && !String(checked.name).trim()) throw new WallError("A Wall needs a name.");
     const keys = Object.keys(checked);
-    if (keys.length === 0) throw new BoardError("Give at least one setting.");
+    if (keys.length === 0) throw new WallError("Give at least one setting.");
     const now = this.settings();
     const changed = keys.filter((k) => (now as unknown as Record<string, SettingValue>)[k] !== checked[k]);
     if (changed.length === 0) return now;
-    this.file.change(this.actor, `Changed Board settings: ${changed.join(", ")}`, (w) => {
+    this.file.change(this.actor, `Changed Wall settings: ${changed.join(", ")}`, (w) => {
       for (const key of changed) this.putMeta(w, key === "name" ? "name" : `s_${key}`, key === "name" ? String(checked[key]) : JSON.stringify(checked[key]));
     });
     return this.settings();
   }
 
-  /** Puts the Board's settings back to the defaults, as one Change (the name stays). */
-  resetSettings(): BoardSettings {
+  /** Puts the Wall's settings back to the defaults, as one Change (the name stays). */
+  resetSettings(): WallSettings {
     const rows = this.file.all<{ id: number }>("SELECT id FROM meta WHERE key LIKE 's\\_%' ESCAPE '\\'");
-    this.file.change(this.actor, "Put the Board's settings back to the defaults", (w) => {
+    this.file.change(this.actor, "Put the Wall's settings back to the defaults", (w) => {
       for (const r of rows) w.delete("meta", r.id);
     });
     return this.settings();
   }
 
-  private putMeta(w: import("./store/boardFile.js").Writer, key: string, value: string): void {
+  private putMeta(w: import("./store/wallFile.js").Writer, key: string, value: string): void {
     const row = this.file.one<{ id: number }>("SELECT id FROM meta WHERE key = ?", key);
     if (row) w.update("meta", row.id, { value });
     else w.insert("meta", { key, value });
@@ -558,13 +558,13 @@ export class Board {
     try {
       return fn();
     } catch (error) {
-      if (error instanceof Error && error.constructor.name === "HistoryError") throw new BoardError(error.message);
+      if (error instanceof Error && error.constructor.name === "HistoryError") throw new WallError(error.message);
       throw error;
     }
   }
 }
 
-export { BoardFileError };
+export { WallFileError };
 
 export function fitSide(w: number, h: number, side: number): [number, number] {
   const k = Math.min(1, side / Math.max(w, h));

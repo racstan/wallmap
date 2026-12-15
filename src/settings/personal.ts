@@ -1,4 +1,4 @@
-// Personal settings: kept per user (not per Board) in settings.json in the Wallmap home folder. Only what
+// Personal settings: kept per user (not per Wall) in settings.json in the Wallmap home folder. Only what
 // differs from the defaults is written. Never reachable from MCP: an AI cannot change how the user's
 // Wallmap looks or behaves (docs/architecture/settings.md).
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ export interface PersonalSettings {
   showLinkLabels: boolean;
   newImageSize: "small" | "medium" | "large";
   zoomOnOpen: "fit" | "last";
-  boardsFolder: string;
+  wallsFolder: string;
 }
 
 const file = (env?: NodeJS.ProcessEnv) => join(wallmapHome(env), "settings.json");
@@ -29,6 +29,12 @@ function stored(env?: NodeJS.ProcessEnv): Record<string, SettingValue> {
   }
   const out: Record<string, SettingValue> = {};
   if (raw && typeof raw === "object") {
+    // settings.json files written before the rename call the folder setting `boardsFolder`
+    const old = raw as Record<string, unknown>;
+    if ("boardsFolder" in old) {
+      if (!("wallsFolder" in old)) old.wallsFolder = old.boardsFolder;
+      delete old.boardsFolder;
+    }
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
       try {
         if (k in PERSONAL) out[k] = checkValue(PERSONAL, k, v);

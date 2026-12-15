@@ -1,5 +1,5 @@
-// The Settings sheet: two tabs, "You" (personal, kept in your Wallmap folder) and "This Board" (kept in
-// the Board file, each change undoable). Built from the same table the CLI uses (src/settings/spec.ts, sent
+// The Settings sheet: two tabs, "You" (personal, kept in your Wallmap folder) and "This Wall" (kept in
+// the Wall file, each change undoable). Built from the same table the CLI uses (src/settings/spec.ts, sent
 // by /api/settings), so each setting has a label, a one-line hint and a control. A change is saved at once
 // and the view behind the sheet follows.
 import { remember } from "./prefs.js";
@@ -17,17 +17,17 @@ export interface Spec {
 export interface SettingsPayload {
   personal: Record<string, Value>;
   personalSpec: Record<string, Spec>;
-  board: Record<string, Value> | null;
-  boardSpec: Record<string, Spec>;
+  wall: Record<string, Value> | null;
+  wallSpec: Record<string, Spec>;
 }
 
 export interface SheetHooks {
   get: () => SettingsPayload | null;
   /** Saves one setting; returns an error message, or "" when saved. */
   savePersonal: (key: string, value: Value) => Promise<string>;
-  saveBoard: (key: string, value: Value) => Promise<string>;
+  saveWall: (key: string, value: Value) => Promise<string>;
   resetPersonal: () => Promise<string>;
-  resetBoard: () => Promise<string>;
+  resetWall: () => Promise<string>;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""): HTMLElementTagNameMap[K] => {
@@ -37,7 +37,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
   return e;
 };
 
-let tab: "you" | "board" = remember.get("wallmap-settings-tab", "you") === "board" ? "board" : "you";
+let tab: "you" | "wall" = remember.get("wallmap-settings-tab", "you") === "wall" ? "wall" : "you";
 
 export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => void): { refresh: () => void; close: () => void } {
   const close = () => {
@@ -128,7 +128,7 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
     head.append(x);
     const tabs = el("div", "", "tabs");
     tabs.setAttribute("role", "tablist");
-    for (const [id, text] of [["you", "You"], ["board", "This Board"]] as const) {
+    for (const [id, text] of [["you", "You"], ["wall", "This Wall"]] as const) {
       const t = el("button", text, "tabbtn");
       t.type = "button";
       t.setAttribute("role", "tab");
@@ -143,11 +143,11 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
     }
     const body = el("div", "", "sbody");
     const foot = el("div", "", "sfoot");
-    if (tab === "board" && !cfg.board) {
-      body.append(el("p", "Open a Board to see its settings.", "stabnote"));
+    if (tab === "wall" && !cfg.wall) {
+      body.append(el("p", "Open a Wall to see its settings.", "stabnote"));
     } else {
-      const specs = tab === "you" ? cfg.personalSpec : cfg.boardSpec;
-      body.append(el("p", tab === "you" ? "Kept for you on this computer, for every Board." : "Kept in this Board's file, and shared with anyone who opens it. Each change can be undone.", "stabnote"));
+      const specs = tab === "you" ? cfg.personalSpec : cfg.wallSpec;
+      body.append(el("p", tab === "you" ? "Kept for you on this computer, for every Wall." : "Kept in this Wall's file, and shared with anyone who opens it. Each change can be undone.", "stabnote"));
       let group = "";
       for (const [key, spec] of Object.entries(specs)) {
         if (spec.group !== group) {
@@ -157,8 +157,8 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
         const row = el("div", "", "srow");
         const top = el("div", "", "stop");
         const note = el("div", "", "snote");
-        const value = (tab === "you" ? cfg.personal[key] : cfg.board![key]) ?? spec.default;
-        const save = tab === "you" ? (v: Value) => hooks.savePersonal(key, v) : (v: Value) => hooks.saveBoard(key, v);
+        const value = (tab === "you" ? cfg.personal[key] : cfg.wall![key]) ?? spec.default;
+        const save = tab === "you" ? (v: Value) => hooks.savePersonal(key, v) : (v: Value) => hooks.saveWall(key, v);
         top.append(el("div", spec.label, "slabel"), control(spec, value, save, note));
         row.append(top, el("div", spec.hint, "shint"), note);
         body.append(row);
@@ -166,7 +166,7 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
       const reset = el("button", "Reset to defaults", "btn");
       reset.type = "button";
       reset.addEventListener("click", async () => {
-        const error = await (tab === "you" ? hooks.resetPersonal() : hooks.resetBoard());
+        const error = await (tab === "you" ? hooks.resetPersonal() : hooks.resetWall());
         if (error) foot.append(el("span", error, "snote error"));
       });
       foot.append(reset);

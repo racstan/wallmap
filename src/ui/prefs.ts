@@ -8,19 +8,19 @@ export interface PersonalPrefs {
   showLinkLabels: boolean;
   newImageSize: "small" | "medium" | "large";
   zoomOnOpen: "fit" | "last";
-  boardsFolder: string;
+  wallsFolder: string;
 }
 
-export interface BoardPrefs {
+export interface WallPrefs {
   name: string;
   description: string;
   placeholderPalette: string;
   drawLinks: boolean;
 }
 
-export const prefs: { personal: PersonalPrefs; board: BoardPrefs } = {
-  personal: { theme: "auto", colourBlindPalette: false, animation: "system", showCaptions: "always", showLinkLabels: true, newImageSize: "medium", zoomOnOpen: "fit", boardsFolder: "" },
-  board: { name: "", description: "", placeholderPalette: "auto", drawLinks: true },
+export const prefs: { personal: PersonalPrefs; wall: WallPrefs } = {
+  personal: { theme: "auto", colourBlindPalette: false, animation: "system", showCaptions: "always", showLinkLabels: true, newImageSize: "medium", zoomOnOpen: "fit", wallsFolder: "" },
+  wall: { name: "", description: "", placeholderPalette: "auto", drawLinks: true },
 };
 
 /** The size of a new Placeholder Image, from the personal setting. */

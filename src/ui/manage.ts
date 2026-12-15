@@ -15,7 +15,7 @@ interface Chg {
 export interface ManageContext {
   close: () => void;
   stop: () => void;
-  /** Runs undo or redo (the page reloads the Board); returns what it did, or an error. */
+  /** Runs undo or redo (the page reloads the Wall); returns what it did, or an error. */
   history: (kind: "undo" | "redo") => Promise<string>;
   canUndo: () => boolean;
   canRedo: () => boolean;
@@ -67,7 +67,7 @@ export function openManage(root: HTMLElement, ctx: ManageContext): { refresh: ()
   const list = el("div");
   hist.body.append(el("p", "Every Change can be undone, whoever made it.", "mnote"), bar, list);
   const stopBtn = el("button", "Stop Wallmap", "btn");
-  stopS.body.append(el("p", "Stops Wallmap on this computer. Your Boards stay as they are. Start it again with wallmap open.", "mnote"), stopBtn);
+  stopS.body.append(el("p", "Stops Wallmap on this computer. Your Walls stay as they are. Start it again with wallmap open.", "mnote"), stopBtn);
   stopBtn.addEventListener("click", ctx.stop);
 
   const run = (kind: "undo" | "redo") => async () => {

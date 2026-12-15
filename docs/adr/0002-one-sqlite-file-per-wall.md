@@ -1,0 +1,3 @@
+# One SQLite file per Wall, pictures inside
+
+Each Wall is one `.wallmap` file: SQLite (Node's built-in `node:sqlite`) holding the Wall, its Images, Links, Stacks, Changes and the picture bytes themselves, as Lineage and BeeRef do. A Wall is then easy to copy, back up or send, and never breaks when a source website or folder changes. A folder of JSON Canvas plus image files (LocalOffice, Obsidian) was considered: it is readable by hand, but a Wall would be many files and undo history would need a separate store. JSON Canvas stays available as export and import, so Walls can still move to Obsidian.

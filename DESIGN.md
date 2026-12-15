@@ -1,6 +1,6 @@
 # Wallmap uses Lineage's look (copied from C:\Programming\design-md\designs\product\lineage\DESIGN.md, commit 385d771).
 # Read Lineage's terms as Wallmap's: a Person card is an Image (picture fills the card, Caption below in the serif),
-# a Lineage Link's gold line is a Wallmap Link, a Group frame is a Stack, the tree canvas is a Board (with its Backdrop
+# a Lineage Link's gold line is a Wallmap Link, a Group frame is a Stack, the tree canvas is a Wall (with its Backdrop
 # drawn under everything). Roles with no Wallmap meaning (mythical, perspective, anonymous) stay unused.
 ---
 version: alpha

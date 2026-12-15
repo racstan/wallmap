@@ -1,6 +1,6 @@
 // Every Change can be undone and redone. Undo marks the newest live Change undone; redo puts the
 // oldest undone one back. A new Change makes the undone ones unredoable (dead).
-import type { Actor, BoardFile, RowOp, Writer } from "./store/boardFile.js";
+import type { Actor, WallFile, RowOp, Writer } from "./store/wallFile.js";
 
 export interface ChangeInfo {
   id: number;
@@ -27,7 +27,7 @@ interface ChangeRow {
 const toInfo = (r: ChangeRow): ChangeInfo => ({ id: r.id, at: r.at, actor: r.actor, summary: r.summary, undoneAt: r.undone_at, undoneBy: r.undone_by });
 
 /** Changes, newest first. */
-export function listChanges(file: BoardFile, limit = 20): ChangeInfo[] {
+export function listChanges(file: WallFile, limit = 20): ChangeInfo[] {
   return file.all<ChangeRow>("SELECT * FROM changes ORDER BY id DESC LIMIT ?", limit).map(toInfo);
 }
 
@@ -47,7 +47,7 @@ function forward(w: Writer, ops: RowOp[]): void {
   }
 }
 
-function run(file: BoardFile, fn: () => void): void {
+function run(file: WallFile, fn: () => void): void {
   file.db.exec("BEGIN IMMEDIATE");
   try {
     fn();
@@ -58,18 +58,18 @@ function run(file: BoardFile, fn: () => void): void {
   }
 }
 
-export function canUndo(file: BoardFile): boolean {
+export function canUndo(file: WallFile): boolean {
   const first = file.one<{ id: number }>("SELECT MIN(id) AS id FROM changes")?.id;
   const row = file.one<{ id: number }>("SELECT id FROM changes WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1");
   return !!row && row.id !== first;
 }
 
-export function canRedo(file: BoardFile): boolean {
+export function canRedo(file: WallFile): boolean {
   return !!file.one("SELECT 1 FROM changes WHERE undone_at IS NOT NULL AND dead = 0 LIMIT 1");
 }
 
-/** Undoes the newest Change not yet undone. The Board's creation cannot be undone. */
-export function undo(file: BoardFile, actor: Actor): ChangeInfo {
+/** Undoes the newest Change not yet undone. The Wall's creation cannot be undone. */
+export function undo(file: WallFile, actor: Actor): ChangeInfo {
   if (!canUndo(file)) throw new HistoryError("Nothing to undo.");
   const row = file.one<ChangeRow>("SELECT * FROM changes WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")!;
   const at = new Date().toISOString();
@@ -81,7 +81,7 @@ export function undo(file: BoardFile, actor: Actor): ChangeInfo {
 }
 
 /** Puts back the Change undone most recently, if nothing newer has been done since. */
-export function redo(file: BoardFile): ChangeInfo {
+export function redo(file: WallFile): ChangeInfo {
   const row = file.one<ChangeRow>("SELECT * FROM changes WHERE undone_at IS NOT NULL AND dead = 0 ORDER BY id ASC LIMIT 1");
   if (!row) throw new HistoryError("Nothing to redo.");
   run(file, () => {

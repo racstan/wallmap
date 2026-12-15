@@ -1,13 +1,13 @@
 # Wallmap
 
-A local-first board of Images: one TypeScript package giving the `wallmap` CLI, an MCP server (`wallmap mcp`) and a local web dashboard (`wallmap open`). Single user; each Board is one SQLite `.wallmap` file.
+A local-first wall of Images: one TypeScript package giving the `wallmap` CLI, an MCP server (`wallmap mcp`) and a local web dashboard (`wallmap open`). Single user; each Wall is one SQLite `.wallmap` file.
 
 ## Rules
 
-- Use the words in [GLOSSARY.md](GLOSSARY.md) (Board, Backdrop, Image, Placeholder Image, Caption, Link, Stack, Change) in code, messages and docs.
-- Everything on a Board is an Image; text with no picture is a Placeholder Image, never a separate note type.
-- Backdrops (ADR 0001) are planned, not in v0.1: for now a Board is just an infinite canvas.
-- Every write goes through the Board's change function so it is recorded and undoable; never write tables directly.
+- Use the words in [GLOSSARY.md](GLOSSARY.md) (Wall, Backdrop, Image, Placeholder Image, Caption, Link, Stack, Change) in code, messages and docs.
+- Everything on a Wall is an Image; text with no picture is a Placeholder Image, never a separate note type.
+- Backdrops (ADR 0001) are planned, not in v0.1: for now a Wall is just an infinite canvas.
+- Every write goes through the Wall's change function so it is recorded and undoable; never write tables directly.
 - No AI features inside the app (ADR 0003).
 - UI look comes from [DESIGN.md](DESIGN.md).
 - Node 22.13+; SQLite is the built-in `node:sqlite`. Runtime dependencies: only `@modelcontextprotocol/sdk` and `zod`.
@@ -15,7 +15,7 @@ A local-first board of Images: one TypeScript package giving the `wallmap` CLI, 
 
 ## Where things are
 
-- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Board, one spec table).
+- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Wall, one spec table).
 - Decisions: [docs/adr/](docs/adr/). Research on similar apps: [docs/research/similar-apps.md](docs/research/similar-apps.md).
 
 ## Commands

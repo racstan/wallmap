@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Board } from "../src/board.js";
+import { Wall } from "../src/wall.js";
 import { startServer, type RunningServer } from "../src/server/server.js";
 import { setPersonal } from "../src/settings/personal.js";
 import { png } from "./pictures.js";
@@ -15,13 +15,13 @@ afterEach(async () => {
 async function serve() {
   const dir = tempDir();
   const path = join(dir, "s.wallmap");
-  const b = Board.create(path, "Served", "cli");
+  const b = Wall.create(path, "Served", "cli");
   b.addImage({ caption: "Socrates" });
   b.addImage({ caption: "Plato" });
   b.addImage({ caption: "Aristotle" });
   b.close();
-  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_BOARDS: join(dir, "boards") };
-  const server = await startServer({ boardPath: path, port: 0, pollMs: 50, env, uiDir: join(dir, "ui") });
+  const env = { WALLMAP_HOME: join(dir, "home"), WALLMAP_WALLS: join(dir, "walls") };
+  const server = await startServer({ wallPath: path, port: 0, pollMs: 50, env, uiDir: join(dir, "ui") });
   running.push(server);
   const origin = server.url.replace(/\/$/, "");
   const ok = { origin, "x-wallmap-token": server.token };
@@ -33,11 +33,11 @@ async function serve() {
 describe("settings endpoints", () => {
   it("GET /api/settings gives both kinds with their specs", async () => {
     const { get } = await serve();
-    const s = await get<{ personal: { theme: string }; personalSpec: Record<string, unknown>; board: { name: string; drawLinks: boolean }; boardSpec: Record<string, unknown> }>("/api/settings");
+    const s = await get<{ personal: { theme: string }; personalSpec: Record<string, unknown>; wall: { name: string; drawLinks: boolean }; wallSpec: Record<string, unknown> }>("/api/settings");
     expect(s.personal.theme).toBe("auto");
     expect(Object.keys(s.personalSpec)).toContain("showCaptions");
-    expect(s.board).toMatchObject({ name: "Served", drawLinks: true });
-    expect(Object.keys(s.boardSpec)).toEqual(["name", "description", "placeholderPalette", "drawLinks"]);
+    expect(s.wall).toMatchObject({ name: "Served", drawLinks: true });
+    expect(Object.keys(s.wallSpec)).toEqual(["name", "description", "placeholderPalette", "drawLinks"]);
   });
 
   it("saves personal settings (guarded), checks values, and resets", async () => {
@@ -54,18 +54,18 @@ describe("settings endpoints", () => {
     void origin;
   });
 
-  it("saves Board settings as one undoable Change by dashboard", async () => {
+  it("saves Wall settings as one undoable Change by dashboard", async () => {
     const { get, post, path } = await serve();
-    expect((await post("/api/settings/board", { patch: { drawLinks: false, name: "Renamed" } }, {})).status).toBe(403);
-    expect((await post("/api/settings/board", { patch: { drawLinks: false, name: "Renamed" } })).status).toBe(200);
-    const scene = await get<{ name: string; settings: { drawLinks: boolean } }>("/api/board");
+    expect((await post("/api/settings/wall", { patch: { drawLinks: false, name: "Renamed" } }, {})).status).toBe(403);
+    expect((await post("/api/settings/wall", { patch: { drawLinks: false, name: "Renamed" } })).status).toBe(200);
+    const scene = await get<{ name: string; settings: { drawLinks: boolean } }>("/api/wall");
     expect([scene.name, scene.settings.drawLinks]).toEqual(["Renamed", false]);
-    const board = closeLater(Board.open(path, "cli"));
-    expect(board.history()[0]).toMatchObject({ actor: "dashboard" });
-    expect((await post("/api/settings/board", { patch: { theme: "dark" } })).status).toBe(400);
+    const wall = closeLater(Wall.open(path, "cli"));
+    expect(wall.history()[0]).toMatchObject({ actor: "dashboard" });
+    expect((await post("/api/settings/wall", { patch: { theme: "dark" } })).status).toBe(400);
     await post("/api/undo", {});
-    expect((await get<{ settings: { drawLinks: boolean } }>("/api/board")).settings.drawLinks).toBe(true);
-    expect((await post("/api/settings/board", { reset: true })).status).toBe(200);
+    expect((await get<{ settings: { drawLinks: boolean } }>("/api/wall")).settings.drawLinks).toBe(true);
+    expect((await post("/api/settings/wall", { reset: true })).status).toBe(200);
   });
 
   it("tells open pages when the personal file changes, even from the CLI", async () => {
@@ -102,19 +102,19 @@ describe("search, pictures and home", () => {
 
   it("gives an existing Image a picture, keeping its place", async () => {
     const { get, origin, ok } = await serve();
-    const before = (await get<{ images: { id: number; caption: string; x: number; w: number }[] }>("/api/board")).images.find((i) => i.caption === "Plato")!;
+    const before = (await get<{ images: { id: number; caption: string; x: number; w: number }[] }>("/api/wall")).images.find((i) => i.caption === "Plato")!;
     const up = await fetch(`${origin}/api/upload?image=${before.id}`, { method: "POST", headers: ok, body: png(30, 10) });
     expect(up.status).toBe(200);
-    const after = (await get<{ images: { id: number; pictureId: number | null; x: number; w: number }[] }>("/api/board")).images.find((i) => i.id === before.id)!;
+    const after = (await get<{ images: { id: number; pictureId: number | null; x: number; w: number }[] }>("/api/wall")).images.find((i) => i.id === before.id)!;
     expect(after.pictureId).not.toBeNull();
     expect([after.x, after.w]).toEqual([before.x, before.w]);
     expect((await fetch(`${origin}/api/upload?image=999`, { method: "POST", headers: ok, body: png(3, 3) })).status).toBe(400);
   });
 
-  it("home lists recent Boards with a Missing flag, the folder's files, and imports JSON Canvas", async () => {
+  it("home lists recent Walls with a Missing flag, the folder's files, and imports JSON Canvas", async () => {
     const { get, post, origin, ok, dir, path } = await serve();
     const other = join(dir, "gone.wallmap");
-    Board.create(other, "Gone", "cli").close();
+    Wall.create(other, "Gone", "cli").close();
     await post("/api/home/open", { path: other });
     await post("/api/home/open", { path });
     rmSync(other, { force: true });
@@ -135,6 +135,6 @@ describe("search, pictures and home", () => {
     const again = (await (await fetch(`${origin}/api/home/import`, { method: "POST", headers: { ...ok, "x-wallmap-filename": "My%20Ideas.canvas" }, body: canvas })).json()) as { name: string };
     expect(again.name).toBe("My Ideas 2");
     expect((await post("/api/home/open", { path: r.path })).status).toBe(200);
-    expect((await get<{ links: { label: string }[] }>("/api/board")).links.map((l) => l.label)).toEqual(["then"]);
+    expect((await get<{ links: { label: string }[] }>("/api/wall")).links.map((l) => l.label)).toEqual(["then"]);
   });
 });

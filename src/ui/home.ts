@@ -1,5 +1,5 @@
-// The home page: Recent Boards, New Board, Open a Board, Import JSON Canvas, and Stop Wallmap. It is shown
-// when no Board is open, and again from the header's Boards button. Sections are collapsible and remember
+// The home page: Recent Walls, New Wall, Open a Wall, Import JSON Canvas, and Stop Wallmap. It is shown
+// when no Wall is open, and again from the header's Walls button. Sections are collapsible and remember
 // whether they were open.
 import { get, post, upload } from "./api.js";
 import { remember } from "./prefs.js";
@@ -15,9 +15,9 @@ interface HomeData {
 }
 
 export interface HomeContext {
-  /** The page switched Board (or is about to): load it afresh. */
+  /** The page switched Wall (or is about to): load it afresh. */
   switched: () => void;
-  /** Leaves the home page for the Board already open (absent when none is). */
+  /** Leaves the home page for the Wall already open (absent when none is). */
   back?: () => void;
   stop: () => void;
 }
@@ -62,15 +62,15 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
 
   const top = el("div", "", "htop");
   const brand = el("div");
-  brand.append(el("h1", "Wallmap", "hbrand"), el("p", "Boards of Images, kept on this computer.", "hsub"));
+  brand.append(el("h1", "Wallmap", "hbrand"), el("p", "Walls of Images, kept on this computer.", "hsub"));
   const topButtons = el("div", "", "hbtns");
   if (ctx.back) {
-    const back = el("button", `Back to ${data.currentName || "your Board"}`, "btn");
+    const back = el("button", `Back to ${data.currentName || "your Wall"}`, "btn");
     back.addEventListener("click", ctx.back);
     topButtons.append(back);
   }
   const stopBtn = el("button", "Stop Wallmap", "btn");
-  stopBtn.title = "Stops Wallmap on this computer. Your Boards stay as they are.";
+  stopBtn.title = "Stops Wallmap on this computer. Your Walls stay as they are.";
   stopBtn.addEventListener("click", ctx.stop);
   topButtons.append(stopBtn);
   top.append(brand, topButtons);
@@ -85,9 +85,9 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
     }
   };
 
-  // ---- Recent Boards
-  const recent = section("recent", "Recent Boards", true);
-  if (data.recent.length === 0) recent.body.append(el("p", "No Boards yet. Make one below, or import a JSON Canvas file.", "hnote"));
+  // ---- Recent Walls
+  const recent = section("recent", "Recent Walls", true);
+  if (data.recent.length === 0) recent.body.append(el("p", "No Walls yet. Make one below, or import a JSON Canvas file.", "hnote"));
   for (const t of data.recent) {
     const row = el("div", "", "hrow");
     const text = el("div", "", "htext");
@@ -106,16 +106,16 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
     recent.body.append(row);
   }
 
-  // ---- New Board
-  const made = section("new", "New Board", data.recent.length === 0);
+  // ---- New Wall
+  const made = section("new", "New Wall", data.recent.length === 0);
   const nameIn = el("input");
   nameIn.placeholder = "Name, such as Greek philosophers";
-  nameIn.setAttribute("aria-label", "Name of the new Board");
+  nameIn.setAttribute("aria-label", "Name of the new Wall");
   nameIn.autocomplete = "off";
   const where = el("p", `Saved in ${data.folder}`, "hnote");
   const folderIn = el("input");
   folderIn.value = data.folder;
-  folderIn.setAttribute("aria-label", "Folder for your Boards");
+  folderIn.setAttribute("aria-label", "Folder for your Walls");
   const folderRow = el("div", "", "hline");
   folderRow.style.display = "none";
   const saveFolder = el("button", "Use this folder", "btn");
@@ -127,7 +127,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   });
   const setFolder = async (value: string) => {
     try {
-      await post("/api/settings/personal", { patch: { boardsFolder: value } });
+      await post("/api/settings/personal", { patch: { wallsFolder: value } });
       await openHome(root, ctx);
     } catch (e) {
       say((e as Error).message, true);
@@ -135,10 +135,10 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   };
   saveFolder.addEventListener("click", () => void setFolder(folderIn.value.trim()));
   resetFolder.addEventListener("click", () => void setFolder(""));
-  const create = el("button", "Make the Board", "btn primary");
+  const create = el("button", "Make the Wall", "btn primary");
   const makeIt = async () => {
     const name = nameIn.value.trim();
-    if (!name) return say("Give the Board a name first.", true);
+    if (!name) return say("Give the Wall a name first.", true);
     create.disabled = true;
     try {
       await post("/api/home/new", { name });
@@ -158,10 +158,10 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   whereRow.append(where, changeFolder);
   made.body.append(nameRow, whereRow, folderRow);
 
-  // ---- Open a Board
-  const opener = section("open", "Open a Board", false);
-  opener.body.append(el("p", `Boards in ${data.folder}`, "hnote"));
-  if (data.files.length === 0) opener.body.append(el("p", "No Board files in that folder yet.", "hnote"));
+  // ---- Open a Wall
+  const opener = section("open", "Open a Wall", false);
+  opener.body.append(el("p", `Walls in ${data.folder}`, "hnote"));
+  if (data.files.length === 0) opener.body.append(el("p", "No Wall files in that folder yet.", "hnote"));
   for (const f of data.files) {
     const row = el("div", "", "hrow");
     const text = el("div", "", "htext");
@@ -173,7 +173,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   }
   const pathIn = el("input");
   pathIn.placeholder = "Or the full path of a .wallmap file";
-  pathIn.setAttribute("aria-label", "Full path of a Board file");
+  pathIn.setAttribute("aria-label", "Full path of a Wall file");
   const pathGo = el("button", "Open", "btn");
   pathGo.addEventListener("click", () => {
     if (pathIn.value.trim()) void openPath(pathIn.value.trim().replace(/^"|"$/g, ""));
@@ -188,7 +188,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
 
   // ---- Import JSON Canvas
   const imp = section("import", "Import JSON Canvas", false);
-  imp.body.append(el("p", "Reads a .canvas file (JSON Canvas 1.0, as Obsidian writes) into a new Board. Pictures a file points to by path are not carried over; those Images become Placeholder Images.", "hnote"));
+  imp.body.append(el("p", "Reads a .canvas file (JSON Canvas 1.0, as Obsidian writes) into a new Wall. Pictures a file points to by path are not carried over; those Images become Placeholder Images.", "hnote"));
   const file = el("input");
   file.type = "file";
   file.accept = ".canvas,.json,application/json";
@@ -196,7 +196,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   const go = el("button", "Import", "btn primary");
   const report = el("pre", "", "hreport");
   report.style.display = "none";
-  const cont = el("button", "Open the new Board", "btn primary");
+  const cont = el("button", "Open the new Wall", "btn primary");
   cont.style.display = "none";
   go.addEventListener("click", async () => {
     const f = file.files?.[0];

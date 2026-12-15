@@ -1,4 +1,4 @@
-// Draws the Board on a Canvas 2D context, with level of detail: far away an Image is a plain tile,
+// Draws the Wall on a Canvas 2D context, with level of detail: far away an Image is a plain tile,
 // closer it gets its picture, closer still its Caption. Only what is on screen is drawn.
 import { autoColour, isLight } from "../model/colour.js";
 import type { Camera } from "./camera.js";
@@ -6,7 +6,7 @@ import { visibleRect } from "./camera.js";
 import { CAPTION_STRIP, CORNERS, SIDES, cornerPoint, edgePoint, centre, hiddenImages, overlaps, shownAs, sidePoint, type Box, type SceneData, type SceneImage } from "./geometry.js";
 import { CB_TILES, type Palette } from "./theme.js";
 
-/** The settings that change what is drawn (personal ones and the Board's own). */
+/** The settings that change what is drawn (personal ones and the Wall's own). */
 export interface DrawOptions {
   showCaptions: "always" | "hover" | "never";
   showLinkLabels: boolean;
@@ -171,7 +171,7 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
   }
 }
 
-/** A Placeholder Image's tile: the colour chosen for it, else the Board's one colour, else automatic from the Caption. */
+/** A Placeholder Image's tile: the colour chosen for it, else the Wall's one colour, else automatic from the Caption. */
 function tileColour(i: SceneImage, o: DrawOptions): string {
   if (i.color) return i.color;
   if (o.placeholderPalette !== "auto") return o.placeholderPalette;

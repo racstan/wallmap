@@ -3,10 +3,10 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Board, BoardError, BoardFileError, type Image } from "./board.js";
+import { Wall, WallError, WallFileError, type Image } from "./wall.js";
 import { exportCanvas, importCanvas } from "./canvas.js";
 import { pictureFromFile, pictureFromUrl, PictureError, type Picture } from "./images/source.js";
-import { boardPathFor, boardsFolder, latestBoard, recentBoards, rememberBoard } from "./recent.js";
+import { wallPathFor, wallsFolder, latestWall, recentWalls, rememberWall } from "./recent.js";
 import { runOpen, runServe, ServerUsageError } from "./server/commands.js";
 import { runSettings, SettingsUsageError } from "./settings/cli.js";
 import { SettingsError } from "./settings/spec.js";
@@ -18,17 +18,17 @@ export interface Io {
   env: NodeJS.ProcessEnv;
 }
 
-const HELP = `wallmap ${VERSION}: a local board of Images
+const HELP = `wallmap ${VERSION}: a local wall of Images
 
-Usage: wallmap <command> [options]   (each command takes --board <file>; without it, the last Board used)
+Usage: wallmap <command> [options]   (each command takes --wall <file>; without it, the last Wall used)
 
-  new <name|file> [--name <name>]            Make a Board (a bare name goes in Documents\\Wallmap, with .wallmap added)
-  open [--no-browser] [--port <n>] [--board <file>] | open --stop
-                                             Show the Board in your browser (starts a local server in the background)
+  new <name|file> [--name <name>]            Make a Wall (a bare name goes in Documents\\Wallmap, with .wallmap added)
+  open [--no-browser] [--port <n>] [--wall <file>] | open --stop
+                                             Show the Wall in your browser (starts a local server in the background)
   serve [--port <n>]                         Run that server in this terminal instead of the background
-  boards                                     Boards used lately, and those in the default folder
-  list [--json]                              The Images on the Board
-  show [image] [--json]                      The Board, or one Image and its Links and Stack
+  walls                                     Walls used lately, and those in the default folder
+  list [--json]                              The Images on the Wall
+  show [image] [--json]                      The Wall, or one Image and its Links and Stack
   add [caption] [--file <f> | --url <u> | --text <t>] [--caption <c>] [--at x,y] [--size <w[xh]>] [--color <c>]
                                              Add an Image; with only a Caption it is a Placeholder Image
   caption <image> <text>                     Change an Image's Caption
@@ -45,19 +45,20 @@ Usage: wallmap <command> [options]   (each command takes --board <file>; without
   stack create <name> <image>... | add <stack> <image>... | remove <image>... | delete <stack>
         | fan <stack> | gather <stack> | top <stack> <image> | rename <stack> <name> | list
                                              Stacks: piles of Images that move as one
-  settings [get <key> | set <key> <value> | reset] [--personal | --this-board]
-                                             Your settings (theme, folder, captions...) or this Board's (name, description, colours, Links)
+  settings [get <key> | set <key> <value> | reset] [--personal | --this-wall]
+                                             Your settings (theme, folder, captions...) or this Wall's (name, description, colours, Links)
   undo | redo                                Undo the last Change, or put it back
   history [--limit <n>]                      Recent Changes and who made them
-  export-canvas <file.canvas>                Write the Board as JSON Canvas 1.0 (pictures go in a folder beside it)
-  import-canvas <file.canvas> [--as <board>] Read a JSON Canvas into a new Board (--as), or into this one
-  mcp [--board <file>]                       Serve the MCP tools over stdio (for Claude Code and other AI clients)
+  export-canvas <file.canvas>                Write the Wall as JSON Canvas 1.0 (pictures go in a folder beside it)
+  import-canvas <file.canvas> [--as <wall>] Read a JSON Canvas into a new Wall (--as), or into this one
+  mcp [--wall <file>]                       Serve the MCP tools over stdio (for Claude Code and other AI clients)
 
 Images are named by id (3) or exact Caption. Dashboard: http://127.0.0.1:27896 once \`wallmap open\` has run.
 `;
 
 const OPTIONS = {
-  board: { type: "string" },
+  wall: { type: "string" },
+  board: { type: "string" }, // hidden alias of --wall, so older scripts keep working
   name: { type: "string" },
   file: { type: "string" },
   url: { type: "string" },
@@ -75,7 +76,8 @@ const OPTIONS = {
   port: { type: "string" },
   json: { type: "boolean" },
   personal: { type: "boolean" },
-  "this-board": { type: "boolean" },
+  "this-wall": { type: "boolean" },
+  "this-board": { type: "boolean" }, // hidden alias of --this-wall
   fit: { type: "boolean" },
   stop: { type: "boolean" },
   "no-browser": { type: "boolean" },
@@ -122,7 +124,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
   try {
     return await dispatch(argv, io);
   } catch (error) {
-    if (error instanceof UsageError || error instanceof SettingsUsageError || error instanceof SettingsError || error instanceof BoardError || error instanceof BoardFileError || error instanceof PictureError || error instanceof ServerUsageError) {
+    if (error instanceof UsageError || error instanceof SettingsUsageError || error instanceof SettingsError || error instanceof WallError || error instanceof WallFileError || error instanceof PictureError || error instanceof ServerUsageError) {
       io.err(`${error.message}\n`);
       return error instanceof UsageError || error instanceof SettingsUsageError ? 2 : 1;
     }
@@ -136,7 +138,11 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
 
 async function dispatch(argv: string[], io: Io): Promise<number> {
   const { values: o, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
-  const [command, ...rest] = positionals;
+  o.wall ??= o.board;
+  o["this-wall"] ||= o["this-board"];
+  // `boards` is the old name of the `walls` command
+  const [first, ...rest] = positionals;
+  const command = first === "boards" ? "walls" : first;
   if (o.version) {
     io.out(`${VERSION}\n`);
     return 0;
@@ -147,105 +153,105 @@ async function dispatch(argv: string[], io: Io): Promise<number> {
   }
   const colour = o.color ?? o.colour;
 
-  // commands that need no Board
+  // commands that need no Wall
   if (command === "new") {
     const target = rest[0];
     if (!target) throw new UsageError("Usage: wallmap new <name|file> [--name <name>]");
-    const path = boardPathFor(target, io.env);
+    const path = wallPathFor(target, io.env);
     mkdirSync(dirname(path), { recursive: true });
-    const board = Board.create(path, o.name ?? basename(path).replace(/\.wallmap$/i, ""), "cli");
-    rememberBoard(board.path, io.env);
-    io.out(`Made Board "${board.name}" at ${board.path}\n`);
-    board.close();
+    const wall = Wall.create(path, o.name ?? basename(path).replace(/\.wallmap$/i, ""), "cli");
+    rememberWall(wall.path, io.env);
+    io.out(`Made Wall "${wall.name}" at ${wall.path}\n`);
+    wall.close();
     return 0;
   }
-  if (command === "boards") {
+  if (command === "walls") {
     const seen = new Set<string>();
     const lines: string[] = [];
-    const recent = recentBoards(io.env).filter((p) => existsSync(p));
+    const recent = recentWalls(io.env).filter((p) => existsSync(p));
     for (const p of recent) {
       seen.add(p.toLowerCase());
       lines.push(`${p === recent[0] ? "* " : "  "}${p}`);
     }
-    const folder = boardsFolder(io.env);
+    const folder = wallsFolder(io.env);
     if (existsSync(folder)) for (const f of readdirSync(folder)) if (/\.wallmap$/i.test(f) && !seen.has(resolve(folder, f).toLowerCase())) lines.push(`  ${resolve(folder, f)}`);
-    io.out(lines.length ? `${lines.join("\n")}\n` : `No Boards yet. Make one with: wallmap new <name>  (it goes in ${folder})\n`);
+    io.out(lines.length ? `${lines.join("\n")}\n` : `No Walls yet. Make one with: wallmap new <name>  (it goes in ${folder})\n`);
     return 0;
   }
   if (command === "open" || command === "serve") {
-    const args = { board: o.board, port: o.port, noOpen: o["no-browser"] || o["no-open"], stop: o.stop };
+    const args = { wall: o.wall, port: o.port, noOpen: o["no-browser"] || o["no-open"], stop: o.stop };
     return command === "open" ? await runOpen(args, io) : await runServe(args, io);
   }
   if (command === "mcp") {
     const { runMcp } = await import("./mcp/run.js");
-    await runMcp(o.board, io.env);
+    await runMcp(o.wall, io.env);
     return 0;
   }
 
   if (command === "settings") {
-    const openBoard = (): Board => {
-      const path = o.board ? resolve(o.board) : latestBoard(io.env);
-      if (!path) throw new UsageError("No Board to work on. Make one with: wallmap new <name>");
-      return Board.open(path, "cli");
+    const openWall = (): Wall => {
+      const path = o.wall ? resolve(o.wall) : latestWall(io.env);
+      if (!path) throw new UsageError("No Wall to work on. Make one with: wallmap new <name>");
+      return Wall.open(path, "cli");
     };
-    runSettings(rest, { personal: !!o.personal, thisBoard: !!o["this-board"] }, io.env, openBoard, (t) => io.out(t));
+    runSettings(rest, { personal: !!o.personal, thisWall: !!o["this-wall"] }, io.env, openWall, (t) => io.out(t));
     return 0;
   }
 
-  // commands on a Board
-  const path = o.board ? resolve(o.board) : latestBoard(io.env);
-  if (!path) throw new UsageError("No Board to work on. Make one with: wallmap new <name>");
+  // commands on a Wall
+  const path = o.wall ? resolve(o.wall) : latestWall(io.env);
+  if (!path) throw new UsageError("No Wall to work on. Make one with: wallmap new <name>");
   if (command === "import-canvas" && o.as) {
-    const target = boardPathFor(o.as, io.env);
+    const target = wallPathFor(o.as, io.env);
     mkdirSync(dirname(target), { recursive: true });
-    const board = Board.create(target, basename(target).replace(/\.wallmap$/i, ""), "cli");
+    const wall = Wall.create(target, basename(target).replace(/\.wallmap$/i, ""), "cli");
     try {
-      rememberBoard(board.path, io.env);
-      const r = importCanvas(board, rest[0] ?? "");
-      io.out(`Made Board "${board.name}" at ${board.path}: ${r.images} Images, ${r.links} Links, ${r.stacks} Stacks\n${r.notes.map((n) => `Note: ${n}\n`).join("")}`);
+      rememberWall(wall.path, io.env);
+      const r = importCanvas(wall, rest[0] ?? "");
+      io.out(`Made Wall "${wall.name}" at ${wall.path}: ${r.images} Images, ${r.links} Links, ${r.stacks} Stacks\n${r.notes.map((n) => `Note: ${n}\n`).join("")}`);
     } finally {
-      board.close();
+      wall.close();
     }
     return 0;
   }
-  const board = Board.open(path, "cli");
+  const wall = Wall.open(path, "cli");
   try {
-    rememberBoard(board.path, io.env);
-    return await onBoard(board, command, rest, { ...o, colour }, io);
+    rememberWall(wall.path, io.env);
+    return await onWall(wall, command, rest, { ...o, colour }, io);
   } finally {
-    board.close();
+    wall.close();
   }
 }
 
 type Opts = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"] & { colour?: string };
 
-async function onBoard(board: Board, command: string, rest: string[], o: Opts, io: Io): Promise<number> {
+async function onWall(wall: Wall, command: string, rest: string[], o: Opts, io: Io): Promise<number> {
   const out = (t: string) => io.out(`${t}\n`);
-  const image = (i: Image) => board.describe(i);
+  const image = (i: Image) => wall.describe(i);
   switch (command) {
     case "list": {
-      const images = board.images();
+      const images = wall.images();
       if (o.json) out(JSON.stringify(images, null, 2));
-      else out(images.length ? images.map(image).join("\n") : `"${board.name}" has no Images yet. Add one with: wallmap add --text "Hello"`);
+      else out(images.length ? images.map(image).join("\n") : `"${wall.name}" has no Images yet. Add one with: wallmap add --text "Hello"`);
       return 0;
     }
     case "show": {
       if (rest[0] !== undefined) {
-        const i = board.find(rest[0]);
-        const links = board.links().filter((l) => l.from === i.id || l.to === i.id);
-        const stack = i.stackId !== null ? board.stacks().find((s) => s.id === i.stackId) : undefined;
+        const i = wall.find(rest[0]);
+        const links = wall.links().filter((l) => l.from === i.id || l.to === i.id);
+        const stack = i.stackId !== null ? wall.stacks().find((s) => s.id === i.stackId) : undefined;
         if (o.json) out(JSON.stringify({ image: i, links, stack }, null, 2));
         else {
           const lines = [image(i)];
-          for (const l of links) lines.push(`  Link ${l.id}: ${l.from === i.id ? `to ${label(board, l.to)}` : `from ${label(board, l.from)}`}${l.label ? ` "${l.label}"` : ""}`);
+          for (const l of links) lines.push(`  Link ${l.id}: ${l.from === i.id ? `to ${label(wall, l.to)}` : `from ${label(wall, l.from)}`}${l.label ? ` "${l.label}"` : ""}`);
           if (stack) lines.push(`  Stack "${stack.name}" (${stack.members.length} Images, ${stack.fanned ? "fanned out" : "gathered"}${stack.top === i.id ? ", this one on top" : ""})`);
           out(lines.join("\n"));
         }
         return 0;
       }
-      const scene = board.scene();
+      const scene = wall.scene();
       if (o.json) out(JSON.stringify(scene, null, 2));
-      else out(`Board "${scene.name}" at ${board.path}: ${scene.images.length} Images, ${scene.links.length} Links, ${scene.stacks.length} Stacks`);
+      else out(`Wall "${scene.name}" at ${wall.path}: ${scene.images.length} Images, ${scene.links.length} Links, ${scene.stacks.length} Stacks`);
       return 0;
     }
     case "add": {
@@ -256,90 +262,90 @@ async function onBoard(board: Board, command: string, rest: string[], o: Opts, i
       if (!picture && given.length === 0) throw new UsageError('Usage: wallmap add (--file <f> | --url <u> | --text <t>) [--at x,y] [--size w[xh]]');
       const at = o.at ? pair(o.at, "--at") : undefined;
       const sz = o.size ? size(o.size) : undefined;
-      const i = board.addImage({ caption, picture, x: at?.[0], y: at?.[1], w: sz?.w, h: sz?.h, color: o.colour });
+      const i = wall.addImage({ caption, picture, x: at?.[0], y: at?.[1], w: sz?.w, h: sz?.h, color: o.colour });
       out(`Added ${picture ? "Image" : "Placeholder Image"} ${image(i)}`);
       return 0;
     }
     case "caption": {
       if (rest.length < 2) throw new UsageError("Usage: wallmap caption <image> <text>");
-      out(`Caption now: ${image(board.setCaption(rest[0]!, rest.slice(1).join(" ")))}`);
+      out(`Caption now: ${image(wall.setCaption(rest[0]!, rest.slice(1).join(" ")))}`);
       return 0;
     }
     case "color": {
       if (rest.length !== 2) throw new UsageError("Usage: wallmap color <image> <colour|auto>");
-      out(image(board.setColour(rest[0]!, rest[1] === "auto" ? null : rest[1]!)));
+      out(image(wall.setColour(rest[0]!, rest[1] === "auto" ? null : rest[1]!)));
       return 0;
     }
     case "move": {
       if (rest.length === 0 || (!o.to && !o.by)) throw new UsageError("Usage: wallmap move <image>... (--to x,y | --by dx,dy)");
-      const moved = o.to ? board.move(rest, (([x, y]) => ({ x, y }))(pair(o.to, "--to"))) : board.move(rest, (([dx, dy]) => ({ dx, dy }))(pair(o.by!, "--by")));
+      const moved = o.to ? wall.move(rest, (([x, y]) => ({ x, y }))(pair(o.to, "--to"))) : wall.move(rest, (([dx, dy]) => ({ dx, dy }))(pair(o.by!, "--by")));
       out(moved.map(image).join("\n"));
       return 0;
     }
     case "resize": {
       if (rest.length !== 1 || !o.size) throw new UsageError("Usage: wallmap resize <image> --size <w[xh]>");
       const s = size(o.size);
-      out(image(board.resize(rest[0]!, s)));
+      out(image(wall.resize(rest[0]!, s)));
       return 0;
     }
     case "front":
     case "back": {
       if (rest.length === 0) throw new UsageError(`Usage: wallmap ${command} <image>...`);
-      out(board.order(rest, command).map(image).join("\n"));
+      out(wall.order(rest, command).map(image).join("\n"));
       return 0;
     }
     case "picture": {
       if (rest.length !== 1) throw new UsageError("Usage: wallmap picture <image> (--file <f> | --url <u>)");
       const picture = await pictureOf(o);
       if (!picture) throw new UsageError("Give --file or --url.");
-      out(image(board.setPicture(rest[0]!, picture, !o.fit)));
+      out(image(wall.setPicture(rest[0]!, picture, !o.fit)));
       return 0;
     }
     case "remove": {
       if (rest.length === 0) throw new UsageError("Usage: wallmap remove <image>...");
-      const gone = board.remove(rest);
+      const gone = wall.remove(rest);
       out(`Removed ${gone.length} Image${gone.length === 1 ? "" : "s"}: ${gone.map((i) => i.caption || i.id).join(", ")}`);
       return 0;
     }
     case "link": {
       if (rest.length !== 2) throw new UsageError("Usage: wallmap link <from> <to> [--label <t>] [--color <c>]");
-      const existing = board.links().find((l) => l.from === board.find(rest[0]!).id && l.to === board.find(rest[1]!).id);
-      const l = existing ? board.updateLink(existing.id, { label: o.label, color: o.colour }) : board.link(rest[0]!, rest[1]!, { label: o.label, color: o.colour });
-      out(`${existing ? "Changed" : "Added"} Link ${l.id}: ${label(board, l.from)} -> ${label(board, l.to)}${l.label ? ` "${l.label}"` : ""}`);
+      const existing = wall.links().find((l) => l.from === wall.find(rest[0]!).id && l.to === wall.find(rest[1]!).id);
+      const l = existing ? wall.updateLink(existing.id, { label: o.label, color: o.colour }) : wall.link(rest[0]!, rest[1]!, { label: o.label, color: o.colour });
+      out(`${existing ? "Changed" : "Added"} Link ${l.id}: ${label(wall, l.from)} -> ${label(wall, l.to)}${l.label ? ` "${l.label}"` : ""}`);
       return 0;
     }
     case "unlink": {
       if (rest.length !== 2) throw new UsageError("Usage: wallmap unlink <from> <to>");
-      const l = board.unlink(rest[0]!, rest[1]!);
+      const l = wall.unlink(rest[0]!, rest[1]!);
       out(`Removed Link ${l.id}`);
       return 0;
     }
     case "stack":
-      return stackCommand(board, rest, io);
+      return stackCommand(wall, rest, io);
     case "undo": {
-      out(`Undid: ${board.undo().summary}`);
+      out(`Undid: ${wall.undo().summary}`);
       return 0;
     }
     case "redo": {
-      out(`Redid: ${board.redo().summary}`);
+      out(`Redid: ${wall.redo().summary}`);
       return 0;
     }
     case "history": {
       const n = o.limit ? Number(o.limit) : 20;
-      const list = board.history(Number.isInteger(n) && n > 0 ? n : 20);
+      const list = wall.history(Number.isInteger(n) && n > 0 ? n : 20);
       out(list.map((c) => `#${c.id} ${c.at.slice(0, 19).replace("T", " ")} ${c.actor}: ${c.summary}${c.undoneAt ? " (undone)" : ""}`).join("\n"));
       return 0;
     }
     case "export-canvas": {
       if (rest.length !== 1) throw new UsageError("Usage: wallmap export-canvas <file.canvas>");
-      const r = exportCanvas(board, rest[0]!);
+      const r = exportCanvas(wall, rest[0]!);
       out(`Wrote ${r.canvas} (${r.images} Images${r.folder ? `, ${r.pictures} pictures in ${r.folder}` : ""})`);
       return 0;
     }
     case "import-canvas": {
-      if (rest.length !== 1) throw new UsageError("Usage: wallmap import-canvas <file.canvas> [--as <board>]");
-      const r = importCanvas(board, rest[0]!);
-      out(`Imported ${r.images} Images, ${r.links} Links, ${r.stacks} Stacks into "${board.name}"${r.notes.map((n) => `\nNote: ${n}`).join("")}`);
+      if (rest.length !== 1) throw new UsageError("Usage: wallmap import-canvas <file.canvas> [--as <wall>]");
+      const r = importCanvas(wall, rest[0]!);
+      out(`Imported ${r.images} Images, ${r.links} Links, ${r.stacks} Stacks into "${wall.name}"${r.notes.map((n) => `\nNote: ${n}`).join("")}`);
       return 0;
     }
     default:
@@ -347,48 +353,48 @@ async function onBoard(board: Board, command: string, rest: string[], o: Opts, i
   }
 }
 
-function stackCommand(board: Board, rest: string[], io: Io): number {
+function stackCommand(wall: Wall, rest: string[], io: Io): number {
   const [sub, ...args] = rest;
   const out = (t: string) => io.out(`${t}\n`);
-  const show = (s: { id: number; name: string; members: number[]; fanned: boolean }) => `Stack ${s.id} "${s.name}": ${s.members.length} Images (${s.members.map((m) => label(board, m)).join(", ")}), ${s.fanned ? "fanned out" : "gathered"}`;
+  const show = (s: { id: number; name: string; members: number[]; fanned: boolean }) => `Stack ${s.id} "${s.name}": ${s.members.length} Images (${s.members.map((m) => label(wall, m)).join(", ")}), ${s.fanned ? "fanned out" : "gathered"}`;
   switch (sub) {
     case "create":
       if (args.length < 3) throw new UsageError("Usage: wallmap stack create <name> <image> <image>...");
-      out(`Made ${show(board.createStack(args[0]!, args.slice(1)))}`);
+      out(`Made ${show(wall.createStack(args[0]!, args.slice(1)))}`);
       return 0;
     case "add":
       if (args.length < 2) throw new UsageError("Usage: wallmap stack add <stack> <image>...");
-      out(show(board.addToStack(args[0]!, args.slice(1))));
+      out(show(wall.addToStack(args[0]!, args.slice(1))));
       return 0;
     case "remove":
       if (args.length < 1) throw new UsageError("Usage: wallmap stack remove <image>...");
-      board.removeFromStack(args);
+      wall.removeFromStack(args);
       out("Took the Images out of their Stack");
       return 0;
     case "delete":
       if (args.length !== 1) throw new UsageError("Usage: wallmap stack delete <stack>");
-      board.deleteStack(args[0]!);
+      wall.deleteStack(args[0]!);
       out("Dissolved the Stack; its Images stay where they are");
       return 0;
     case "fan":
       if (args.length !== 1) throw new UsageError("Usage: wallmap stack fan <stack>");
-      out(show(board.fan(args[0]!)));
+      out(show(wall.fan(args[0]!)));
       return 0;
     case "gather":
       if (args.length !== 1) throw new UsageError("Usage: wallmap stack gather <stack>");
-      out(show(board.gather(args[0]!)));
+      out(show(wall.gather(args[0]!)));
       return 0;
     case "top":
       if (args.length !== 2) throw new UsageError("Usage: wallmap stack top <stack> <image>");
-      out(show(board.setStackTop(args[0]!, args[1]!)));
+      out(show(wall.setStackTop(args[0]!, args[1]!)));
       return 0;
     case "rename":
       if (args.length < 2) throw new UsageError("Usage: wallmap stack rename <stack> <name>");
-      out(show(board.renameStack(args[0]!, args.slice(1).join(" "))));
+      out(show(wall.renameStack(args[0]!, args.slice(1).join(" "))));
       return 0;
     case "list":
     case undefined: {
-      const stacks = board.stacks();
+      const stacks = wall.stacks();
       out(stacks.length ? stacks.map(show).join("\n") : "No Stacks yet.");
       return 0;
     }
@@ -397,7 +403,7 @@ function stackCommand(board: Board, rest: string[], io: Io): number {
   }
 }
 
-function label(board: Board, id: number): string {
-  const i = board.images().find((x) => x.id === id);
+function label(wall: Wall, id: number): string {
+  const i = wall.images().find((x) => x.id === id);
   return i?.caption ? `"${i.caption}" (${id})` : String(id);
 }
