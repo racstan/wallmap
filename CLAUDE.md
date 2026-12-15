@@ -21,5 +21,6 @@ A local-first board of Images: one TypeScript package giving the `wallmap` CLI, 
 ## Commands
 
 - `npm test`: vitest (quiet: `npx vitest run --reporter=dot`).
+- CI: GitHub Actions (`.github/workflows/test.yml`), public repo, Ubuntu and Windows.
 - `npm run typecheck`: `tsc --noEmit` for the code and tests, and for `src/ui`.
 - `npm run build`: `tsc` to `dist/`, then esbuild bundles `dist/cli.js` and the page in `dist/ui/`.
