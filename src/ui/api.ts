@@ -26,9 +26,9 @@ export async function post<T>(route: string, body: unknown = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function upload<T>(route: string, file: Blob): Promise<T> {
+export async function upload<T>(route: string, file: Blob, headers: Record<string, string> = {}): Promise<T> {
   await ensureToken();
-  const res = await fetch(route, { method: "POST", headers: { "x-wallmap-token": token, "content-type": "application/octet-stream" }, body: file });
+  const res = await fetch(route, { method: "POST", headers: { "x-wallmap-token": token, "content-type": "application/octet-stream", ...headers }, body: file });
   if (!res.ok) throw await readError(res);
   return (await res.json()) as T;
 }

@@ -1,78 +1,226 @@
-// The home page: Boards used lately, Boards in the default folder, make a new one, open a file by path.
-import { get, post } from "./api.js";
+// The home page: Recent Boards, New Board, Open a Board, Import JSON Canvas, and Stop Wallmap. It is shown
+// when no Board is open, and again from the header's Boards button. Sections are collapsible and remember
+// whether they were open.
+import { get, post, upload } from "./api.js";
+import { remember } from "./prefs.js";
 
-interface Entry {
-  path: string;
-  name: string;
-  at: string | null;
-}
 interface HomeData {
   folder: string;
-  recent: Entry[];
-  boards: Entry[];
+  defaultFolder: string;
+  folderExists: boolean;
+  files: { name: string; path: string; modified: string }[];
+  recent: { path: string; name: string; at: string | null; exists: boolean; open: boolean }[];
   current: string;
+  currentName: string;
 }
 
-const el = (tag: string, props: Record<string, string> = {}, ...kids: (Node | string)[]): HTMLElement => {
+export interface HomeContext {
+  /** The page switched Board (or is about to): load it afresh. */
+  switched: () => void;
+  /** Leaves the home page for the Board already open (absent when none is). */
+  back?: () => void;
+  stop: () => void;
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "class") e.className = v;
-    else e.setAttribute(k, v);
-  }
-  e.append(...kids);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
   return e;
 };
 
-export async function renderHome(root: HTMLElement, open: () => void): Promise<void> {
-  const data = await get<HomeData>("/api/home");
-  root.replaceChildren();
-  const err = el("div", { class: "err" });
-  const go = async (route: string, body: unknown) => {
+/** A collapsible section whose open/closed choice is remembered. */
+function section(id: string, title: string, openByDefault: boolean): { root: HTMLDetailsElement; body: HTMLElement } {
+  const root = el("details", "", "hsection");
+  const key = `wallmap-home-${id}`;
+  root.open = remember.get(key, openByDefault ? "open" : "closed") === "open";
+  const summary = el("summary");
+  summary.append(el("h2", title));
+  const body = el("div", "", "hbody");
+  root.append(summary, body);
+  root.addEventListener("toggle", () => remember.set(key, root.open ? "open" : "closed"));
+  return { root, body };
+}
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+
+export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<void> {
+  root.classList.add("open");
+  let data: HomeData;
+  try {
+    data = await get<HomeData>("/api/home");
+  } catch {
+    root.replaceChildren(el("p", "Wallmap could not load the home page. Reload to try again.", "hnote"));
+    return;
+  }
+  const status = el("p", "", "hnote");
+  status.setAttribute("role", "status");
+  const say = (text: string, error = false) => {
+    status.textContent = text;
+    status.classList.toggle("error", error);
+  };
+
+  const top = el("div", "", "htop");
+  const brand = el("div");
+  brand.append(el("h1", "Wallmap", "hbrand"), el("p", "Boards of Images, kept on this computer.", "hsub"));
+  const topButtons = el("div", "", "hbtns");
+  if (ctx.back) {
+    const back = el("button", `Back to ${data.currentName || "your Board"}`, "btn");
+    back.addEventListener("click", ctx.back);
+    topButtons.append(back);
+  }
+  const stopBtn = el("button", "Stop Wallmap", "btn");
+  stopBtn.title = "Stops Wallmap on this computer. Your Boards stay as they are.";
+  stopBtn.addEventListener("click", ctx.stop);
+  topButtons.append(stopBtn);
+  top.append(brand, topButtons);
+
+  const openPath = async (path: string) => {
+    say("Opening…");
     try {
-      await post(route, body);
-      open();
+      await post("/api/home/open", { path });
+      ctx.switched();
     } catch (e) {
-      err.textContent = (e as Error).message;
+      say((e as Error).message, true);
     }
   };
-  const list = (entries: Entry[], empty: string) => {
-    const box = el("div", { class: "boards" });
-    if (entries.length === 0) box.append(el("div", { class: "none" }, empty));
-    for (const b of entries) {
-      const btn = el("button", { class: "board", type: "button" }, el("b", {}, b.name), el("span", {}, b.path));
-      btn.addEventListener("click", () => void go("/api/home/open", { path: b.path }));
-      box.append(btn);
+
+  // ---- Recent Boards
+  const recent = section("recent", "Recent Boards", true);
+  if (data.recent.length === 0) recent.body.append(el("p", "No Boards yet. Make one below, or import a JSON Canvas file.", "hnote"));
+  for (const t of data.recent) {
+    const row = el("div", "", "hrow");
+    const text = el("div", "", "htext");
+    text.append(el("b", t.name), el("span", t.path, "hpath"));
+    const meta = el("span", t.exists ? (t.at ? `Opened ${when(t.at)}` : "") : "Missing: the file is not there", "hmeta");
+    if (!t.exists) meta.classList.add("missing");
+    text.append(meta);
+    row.append(text);
+    if (t.open) row.append(el("span", "Open now", "hmeta"));
+    else {
+      const b = el("button", "Open", "btn");
+      b.disabled = !t.exists;
+      b.addEventListener("click", () => void openPath(t.path));
+      row.append(b);
     }
-    return box;
+    recent.body.append(row);
+  }
+
+  // ---- New Board
+  const made = section("new", "New Board", data.recent.length === 0);
+  const nameIn = el("input");
+  nameIn.placeholder = "Name, such as Greek philosophers";
+  nameIn.setAttribute("aria-label", "Name of the new Board");
+  nameIn.autocomplete = "off";
+  const where = el("p", `Saved in ${data.folder}`, "hnote");
+  const folderIn = el("input");
+  folderIn.value = data.folder;
+  folderIn.setAttribute("aria-label", "Folder for your Boards");
+  const folderRow = el("div", "", "hline");
+  folderRow.style.display = "none";
+  const saveFolder = el("button", "Use this folder", "btn");
+  const resetFolder = el("button", "Back to Documents\\Wallmap", "btn");
+  folderRow.append(folderIn, saveFolder, resetFolder);
+  const changeFolder = el("button", "Change folder", "btn small");
+  changeFolder.addEventListener("click", () => {
+    folderRow.style.display = folderRow.style.display === "none" ? "flex" : "none";
+  });
+  const setFolder = async (value: string) => {
+    try {
+      await post("/api/settings/personal", { patch: { boardsFolder: value } });
+      await openHome(root, ctx);
+    } catch (e) {
+      say((e as Error).message, true);
+    }
   };
-  const newName = el("input", { type: "text", placeholder: "Name of the new Board", autocomplete: "off" }) as HTMLInputElement;
-  const create = el("button", { class: "btn primary", type: "button" }, "New Board");
-  const filePath = el("input", { type: "text", placeholder: "Path of a .wallmap file", autocomplete: "off" }) as HTMLInputElement;
-  const openFile = el("button", { class: "btn", type: "button" }, "Open");
-  const makeNew = () => void go("/api/home/new", { name: newName.value });
-  const openPath = () => filePath.value.trim() && void go("/api/home/open", { path: filePath.value.trim().replace(/^"|"$/g, "") });
-  create.addEventListener("click", makeNew);
-  openFile.addEventListener("click", openPath);
-  newName.addEventListener("keydown", (e) => e.key === "Enter" && makeNew());
-  filePath.addEventListener("keydown", (e) => e.key === "Enter" && openPath());
-  const back = data.current ? el("button", { class: "btn", type: "button" }, "Back to the open Board") : null;
-  back?.addEventListener("click", open);
-  root.append(
-    el(
-      "div",
-      { class: "page" },
-      el("h2", {}, "Wallmap"),
-      el("p", { class: "lead" }, "Boards of Images, kept on this computer."),
-      ...(back ? [back] : []),
-      el("h3", {}, "New Board"),
-      el("div", { class: "row" }, newName, create),
-      el("div", { class: "none", style: "margin-top:6px" }, `Saved in ${data.folder}`),
-      el("h3", {}, "Recent Boards"),
-      list(data.recent, "No Boards opened yet."),
-      ...(data.boards.length ? [el("h3", {}, "In the Wallmap folder"), list(data.boards, "")] : []),
-      el("h3", {}, "Open a file"),
-      el("div", { class: "row" }, filePath, openFile),
-      err,
-    ),
-  );
+  saveFolder.addEventListener("click", () => void setFolder(folderIn.value.trim()));
+  resetFolder.addEventListener("click", () => void setFolder(""));
+  const create = el("button", "Make the Board", "btn primary");
+  const makeIt = async () => {
+    const name = nameIn.value.trim();
+    if (!name) return say("Give the Board a name first.", true);
+    create.disabled = true;
+    try {
+      await post("/api/home/new", { name });
+      ctx.switched();
+    } catch (e) {
+      say((e as Error).message, true);
+    }
+    create.disabled = false;
+  };
+  create.addEventListener("click", () => void makeIt());
+  nameIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void makeIt();
+  });
+  const nameRow = el("div", "", "hline");
+  nameRow.append(nameIn, create);
+  const whereRow = el("div", "", "hline");
+  whereRow.append(where, changeFolder);
+  made.body.append(nameRow, whereRow, folderRow);
+
+  // ---- Open a Board
+  const opener = section("open", "Open a Board", false);
+  opener.body.append(el("p", `Boards in ${data.folder}`, "hnote"));
+  if (data.files.length === 0) opener.body.append(el("p", "No Board files in that folder yet.", "hnote"));
+  for (const f of data.files) {
+    const row = el("div", "", "hrow");
+    const text = el("div", "", "htext");
+    text.append(el("b", f.name), el("span", `Changed ${when(f.modified)}`, "hmeta"));
+    const b = el("button", "Open", "btn");
+    b.addEventListener("click", () => void openPath(f.path));
+    row.append(text, b);
+    opener.body.append(row);
+  }
+  const pathIn = el("input");
+  pathIn.placeholder = "Or the full path of a .wallmap file";
+  pathIn.setAttribute("aria-label", "Full path of a Board file");
+  const pathGo = el("button", "Open", "btn");
+  pathGo.addEventListener("click", () => {
+    if (pathIn.value.trim()) void openPath(pathIn.value.trim().replace(/^"|"$/g, ""));
+  });
+  pathIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") pathGo.click();
+  });
+  const pathRow = el("div", "", "hline");
+  pathRow.style.marginTop = "14px";
+  pathRow.append(pathIn, pathGo);
+  opener.body.append(pathRow);
+
+  // ---- Import JSON Canvas
+  const imp = section("import", "Import JSON Canvas", false);
+  imp.body.append(el("p", "Reads a .canvas file (JSON Canvas 1.0, as Obsidian writes) into a new Board. Pictures a file points to by path are not carried over; those Images become Placeholder Images.", "hnote"));
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".canvas,.json,application/json";
+  file.setAttribute("aria-label", "JSON Canvas file");
+  const go = el("button", "Import", "btn primary");
+  const report = el("pre", "", "hreport");
+  report.style.display = "none";
+  const cont = el("button", "Open the new Board", "btn primary");
+  cont.style.display = "none";
+  go.addEventListener("click", async () => {
+    const f = file.files?.[0];
+    if (!f) return say("Choose a .canvas file first.", true);
+    go.disabled = true;
+    say("Importing…");
+    try {
+      const r = await upload<{ name: string; path: string; report: string }>("/api/home/import", f, { "x-wallmap-filename": encodeURIComponent(f.name) });
+      say(`Made "${r.name}" in ${data.folder}.`);
+      report.textContent = r.report;
+      report.style.display = "block";
+      cont.style.display = "inline-block";
+      cont.onclick = () => void openPath(r.path);
+    } catch (e) {
+      say((e as Error).message, true);
+    }
+    go.disabled = false;
+  });
+  const impRow = el("div", "", "hline");
+  impRow.append(file, go);
+  imp.body.append(impRow, report, cont);
+
+  const page = el("div", "", "hpage");
+  page.append(top, status, recent.root, made.root, opener.root, imp.root);
+  root.replaceChildren(page);
+  if (data.recent.length === 0) nameIn.focus();
 }

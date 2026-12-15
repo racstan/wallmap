@@ -10,81 +10,224 @@
     <style>
       :root {
         --bg: #FAF7F0; --canvas: #F6F2E9; --surface: #FFFDF8; --surface-2: #F0EBDF; --border: #E4DDCE; --border-strong: #D5CCB8;
-        --text: #16192B; --muted: #5B5C6B; --primary: #1F2A4A; --on-primary: #FAF7F0; --ring: #3C5A99; --gold: #A5792A; --danger: #B02F2F;
-        --ease: cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #12141C; --canvas: #0E1017; --surface: #181B25; --surface-2: #222633; --border: #2A2E3C; --border-strong: #363B4D;
-          --text: #F4EFE3; --muted: #A5A69F; --primary: #C9D3EE; --on-primary: #12141C; --ring: #7B97D6; --gold: #DDB867; --danger: #E27676;
-        }
+        --text: #16192B; --muted: #5B5C6B; --primary: #1F2A4A; --on-primary: #FAF7F0; --ring: #3C5A99;
+        --gold: #A5792A; --gold-wash: #F3E8CB; --success: #2F6F52; --warning: #9A5B10; --danger: #B02F2F; --anonymous: #8A8374;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1); --pw: min(340px, 100%);
       }
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; }
       body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 400 15px/1.45 Figtree, system-ui, sans-serif; overflow: hidden; }
-      header { flex: none; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg); }
-      h1 { margin: 0; font: 600 26px/1.15 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45vw; }
+      header { flex: none; height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; z-index: 50; }
+      h1 { flex: none; max-width: 45vw; margin: 0; font: 600 24px/1.15 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #counts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .spacer { flex: 1; }
       .btn { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 500 13px Figtree, system-ui, sans-serif; cursor: pointer; transition: background 160ms var(--ease); white-space: nowrap; }
       .btn:hover:not(:disabled) { background: var(--surface-2); }
-      .btn:disabled { opacity: 0.4; cursor: default; }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+      .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
       .btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
       .btn.primary:hover:not(:disabled) { background: var(--primary); opacity: 0.9; }
-      .btn:focus-visible, input:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
-      input[type="text"] { height: 36px; padding: 4px 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 15px Figtree, system-ui, sans-serif; }
-      input[type="text"]:focus { border-color: var(--ring); outline: none; }
+      .btn.primary:disabled { opacity: 0.45; cursor: default; }
+      .btn.icon { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+      .btn.small { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
+      .btn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong)); }
       #live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
-      #live i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
-      #live.on i { background: #2F6F52; }
-      #stage { position: relative; flex: 1; min-height: 0; background: var(--canvas); }
+      #live i { width: 7px; height: 7px; border-radius: 50%; background: var(--anonymous); display: inline-block; }
+      #live.on i { background: var(--success); }
+      @media (max-width: 1100px) { header { gap: 8px; padding: 0 12px; } #counts, #live { display: none; } }
+      @media (max-width: 900px) { #findbox { flex-basis: 150px; } h1 { font-size: 20px; } }
+      body.home .boardonly { display: none !important; }
+      html.no-motion *, html.no-motion *::before, html.no-motion *::after { transition: none !important; animation: none !important; }
+
+      /* the stage and canvas */
+      #stage { position: relative; flex: 1; min-height: 0; background: var(--canvas); overflow: hidden; }
       canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
-      #tools { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); }
+      #tools { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); transition: left 260ms var(--ease), max-width 260ms var(--ease); z-index: 3; }
+      #stage.panel-open #tools { left: calc((100% - var(--pw)) / 2); max-width: calc(100% - var(--pw) - 24px); }
       #tools .btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
       #tools .sep { width: 1px; background: var(--border); margin: 2px 2px; }
-      #tools label.btn { display: inline-flex; align-items: center; gap: 6px; }
-      #tools input[type="color"] { width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
-      #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; width: min(560px, calc(100% - 24px)); padding: 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); }
-      #bar input { flex: 1; min-width: 0; }
-      #hint { position: absolute; left: 14px; bottom: 14px; max-width: 260px; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
+      #hud { position: absolute; left: 12px; bottom: 10px; padding: 3px 10px; border-radius: 10px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; z-index: 2; }
+      #hint { position: absolute; left: 12px; bottom: 44px; max-width: 260px; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
       @media (max-width: 1100px) { #hint { display: none; } }
-      #editor { position: absolute; display: none; z-index: 5; margin: 0; padding: 2px 8px; border-radius: 10px; border: 1.5px solid var(--ring); background: var(--surface); color: var(--text); font: 600 18px "Cormorant Garamond", Georgia, serif; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.18); }
-      #toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; max-width: min(520px, 90%); padding: 8px 14px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; display: none; }
+      #editor { position: absolute; display: none; z-index: 5; margin: 0; padding: 2px 8px; height: 36px; border-radius: 10px; border: 1.5px solid var(--ring); background: var(--surface); color: var(--text); font: 600 18px "Cormorant Garamond", Georgia, serif; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.18); }
+      #toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 6; max-width: min(520px, 90%); padding: 8px 14px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; display: none; }
       #toast.error { background: var(--danger); color: #fff; }
-      #drop { position: absolute; inset: 10px; border: 2px dashed var(--ring); border-radius: 18px; display: none; align-items: center; justify-content: center; font: 600 24px "Cormorant Garamond", Georgia, serif; color: var(--ring); background: color-mix(in srgb, var(--canvas) 70%, transparent); pointer-events: none; }
-      #home { position: absolute; inset: 0; overflow: auto; background: var(--bg); display: none; }
-      #home .page { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
-      #home h2 { margin: 0 0 4px; font: 600 40px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.015em; }
-      #home .lead { margin: 0 0 28px; color: var(--muted); }
-      #home h3 { margin: 30px 0 8px; font: 600 11px Figtree, sans-serif; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
-      #home .row { display: flex; gap: 8px; }
-      #home .row input { flex: 1; }
-      #home .boards { display: flex; flex-direction: column; gap: 8px; }
-      #home .board { display: flex; flex-direction: column; text-align: left; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; transition: border-color 160ms var(--ease); }
-      #home .board:hover { border-color: var(--border-strong); }
-      #home .board b { font: 600 20px "Cormorant Garamond", Georgia, serif; }
-      #home .board span { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #home .none { color: var(--muted); font-size: 14px; }
-      #home .err { color: var(--danger); font-size: 13px; margin-top: 8px; min-height: 18px; }
+      #drop { position: absolute; inset: 10px; border: 2px dashed var(--ring); border-radius: 18px; display: none; align-items: center; justify-content: center; font: 600 24px "Cormorant Garamond", Georgia, serif; color: var(--ring); background: color-mix(in srgb, var(--canvas) 70%, transparent); pointer-events: none; z-index: 4; }
+
+      /* search */
+      #findbox { position: relative; flex: 1 1 220px; max-width: 220px; min-width: 90px; }
+      #find { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px Figtree, sans-serif; }
+      #find:focus { border-color: var(--ring); outline: none; }
+      #findlist { position: absolute; top: 42px; right: 0; width: 340px; z-index: 20; margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(22, 25, 43, 0.12); overflow: hidden; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
+      #findlist.open { opacity: 1; transform: none; pointer-events: auto; }
+      #findlist:empty { display: none; }
+      #findlist li { padding: 7px 12px; font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+      #findlist li b { font: 600 16px "Cormorant Garamond", Georgia, serif; }
+      #findlist li:hover, #findlist li.active { background: var(--surface-2); }
+      #findlist li span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #findlist li.none { color: var(--muted); cursor: default; }
+
+      /* coffee: a small icon button with a popover (Wallmap is free; a coffee or a sponsorship keeps it going) */
+      .coffee-wrap { position: relative; flex: none; display: inline-flex; }
+      .coffee-btn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      .coffee-pop { position: absolute; top: 44px; right: 0; z-index: 60; width: 270px; max-width: calc(100vw - 24px); padding: 14px; display: flex; flex-direction: column; gap: 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 8px 28px rgba(0,0,0,0.16); }
+      .coffee-pop[hidden] { display: none; }
+      .coffee-pop p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+      .coffee-go { display: flex; flex-wrap: wrap; gap: 8px; }
+      .coffee-go a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+      /* side sheets: Settings and History */
+      #settings, #manage { position: fixed; top: 56px; right: 0; bottom: 0; z-index: 40; width: min(400px, 100%); display: none; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border-strong); box-shadow: -10px 0 30px rgba(0,0,0,0.12); }
+      #manage { background: var(--bg); overflow: auto; padding: 16px 20px; }
+      #settings.open, #manage.open { display: flex; }
+      #settings .shead { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }
+      #settings h2, #manage h2 { margin: 0; font: 600 26px "Cormorant Garamond", Georgia, serif; }
+      #settings .btn.small, #manage .btn.small, #home .btn.small { height: 28px; padding: 0 10px; }
+      #settings .tabs { flex: none; display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+      #settings .tabbtn { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: 500 14px Figtree, system-ui, sans-serif; cursor: pointer; margin-bottom: -1px; }
+      #settings .tabbtn.on { color: var(--text); border-bottom-color: var(--primary); }
+      #settings .sbody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 20px 16px; }
+      #settings .stabnote { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
+      #settings h3 { margin: 22px 0 4px; font: 600 18px "Cormorant Garamond", Georgia, serif; }
+      #settings .srow { padding: 10px 0; border-bottom: 1px solid var(--border); }
+      #settings .stop { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      #settings .stop:has(textarea) { flex-direction: column; align-items: flex-start; }
+      #settings .slabel { font-size: 14px; font-weight: 500; }
+      #settings .shint { margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+      #settings .snote { font-size: 12.5px; color: var(--muted); }
+      #settings .snote.error { color: var(--warning); margin-top: 4px; }
+      #settings .seg { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--surface-2); }
+      #settings .segbtn { border: 0; background: transparent; padding: 5px 10px; border-radius: 8px; font: 500 12.5px Figtree, system-ui, sans-serif; color: var(--muted); cursor: pointer; }
+      #settings .segbtn.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong); }
+      #settings input[type="color"] { width: 32px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+      #settings select, #settings input[type="text"], #settings input:not([type]), #settings textarea { max-width: 210px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: 13px Figtree, system-ui, sans-serif; }
+      #settings textarea { width: 100%; max-width: none; }
+      #settings .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
+      #settings .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+      #settings .switch .track { position: absolute; inset: 0; border-radius: 11px; background: var(--border-strong); transition: background 160ms var(--ease); pointer-events: none; }
+      #settings .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: transform 160ms var(--ease); }
+      #settings .switch input:checked + .track { background: var(--primary); }
+      #settings .switch input:checked + .track::after { transform: translateX(18px); background: var(--on-primary); }
+      #settings .switch input:focus-visible + .track, #settings .segbtn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      #settings .sfoot { flex: none; padding: 12px 20px 16px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+      #manage .mhead { display: flex; align-items: center; justify-content: space-between; }
+      #manage .mnote { margin: 8px 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+      #manage .mnote.error { color: var(--warning); }
+      #home .hsection, #manage .msection { margin: 14px 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+      #home summary, #manage summary { cursor: pointer; padding: 14px 18px; list-style: none; }
+      #home summary::-webkit-details-marker, #manage summary::-webkit-details-marker { display: none; }
+      #home summary h2, #manage summary h3 { display: inline; margin: 0; font: 600 22px "Cormorant Garamond", Georgia, serif; }
+      #home summary::after, #manage summary::after { content: "\25BE"; float: right; color: var(--muted); }
+      #home details:not([open]) summary::after, #manage details:not([open]) summary::after { content: "\25B8"; }
+      #home summary:focus-visible, #manage summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 16px; }
+      #home .hbody, #manage .mbody { padding: 0 18px 16px; }
+      #home .hrow, #manage .mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+      #home .htext, #manage .mtext { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+      #home .htext b { font: 600 18px "Cormorant Garamond", Georgia, serif; }
+      #home .hpath { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      #home .hrow > .hmeta, #home .hrow > .btn { flex: none; white-space: nowrap; }
+      #home .hmeta, #manage .mmeta { color: var(--muted); font-size: 12.5px; }
+      #home .hline, #manage .mline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+      #home input:not([type="file"]), #manage input { flex: 1 1 220px; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: 400 14px Figtree, system-ui, sans-serif; }
+
+      /* home */
+      #home { position: fixed; top: 56px; left: 0; right: 0; bottom: 0; z-index: 35; display: none; overflow: auto; background: var(--bg); }
+      #home.open { display: block; }
+      #home .hpage { width: min(760px, 100%); margin: 0 auto; padding: 40px 24px 64px; }
+      #home .htop { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+      #home .hbrand { margin: 0; max-width: none; font: 600 44px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; }
+      #home .hsub { margin: 4px 0 0; color: var(--muted); }
+      #home .hbtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+      #home .hnote { margin: 8px 0; color: var(--muted); font-size: 13.5px; }
+      #home .hnote.error, #home .hmeta.missing { color: var(--warning); }
+      #home .btn:disabled { opacity: 0.45; cursor: default; }
+      #home .hreport { margin: 10px 0; padding: 12px; border-radius: 10px; background: var(--surface-2); white-space: pre-wrap; font: 400 13px/1.5 Figtree, system-ui, sans-serif; }
+
+      /* stopped, and the empty Board */
+      #stopped { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; text-align: center; background: var(--bg); }
+      #stopped.show { display: grid; }
+      #stopped .line, #empty .line { width: 2px; height: 56px; background: var(--gold); margin: 0 auto -1px; border-radius: 2px; }
+      #stopped .circle, #empty .circle { width: 56px; height: 56px; border: 1px solid var(--anonymous); border-radius: 50%; margin: 0 auto 16px; }
+      #stopped h2, #empty h2 { font: 600 28px "Cormorant Garamond", Georgia, serif; margin: 0 0 6px; }
+      #stopped p, #empty p { color: var(--muted); margin: 0; }
+      #empty { position: absolute; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; z-index: 2; }
+      #empty.show { display: grid; }
+      #empty #firstbox { pointer-events: auto; margin-top: 16px; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; width: min(460px, 92vw); }
+      #empty #firstbox input[type="text"] { flex: 1 1 220px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: 400 14px Figtree, sans-serif; }
+      #empty #firstbox input[type="text"]:focus { border-color: var(--ring); outline: none; }
+      #empty label.btn { display: inline-flex; align-items: center; }
+
+      /* the Image panel (right-hand, collapsible, remembered) */
+      #panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--pw); padding: 24px; overflow-wrap: anywhere; background: var(--bg); border-left: 1px solid var(--border); transform: translateX(100%); transition: transform 260ms var(--ease); overflow-y: auto; z-index: 4; }
+      #panel.open { transform: none; }
+      #panel.open.collapsed { transform: translateX(100%); }
+      #panelhandle { position: absolute; top: 14px; right: 0; z-index: 5; width: 26px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-right: 0; border-radius: 10px 0 0 10px; background: var(--bg); color: var(--muted); font: 500 16px Figtree, sans-serif; cursor: pointer; display: none; transition: right 260ms var(--ease); }
+      #panelhandle:hover { color: var(--text); background: var(--surface-2); }
+      #stage.panel-has #panelhandle { display: block; }
+      #stage.panel-open #panelhandle { right: var(--pw); }
+      #panel .closer { position: absolute; top: 16px; right: 16px; }
+      #panel h2 { margin: 0 0 4px; padding-right: 64px; font: 600 22px/1.15 "Cormorant Garamond", Georgia, serif; overflow-wrap: anywhere; word-break: break-word; }
+      #panel .caps { font: 600 11px Figtree, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+      #panel .caps.gold { color: var(--gold); }
+      #panel p { margin: 8px 0; font-size: 13px; color: var(--muted); }
+      #panel .group { margin-top: 20px; }
+      #panel .btn { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
+      #panel input[type="text"], #panel select { width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px Figtree, sans-serif; }
+      #panel input[type="text"]:focus, #panel select:focus { border-color: var(--ring); outline: none; }
+      #panel .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+      #panel .row { display: flex; gap: 8px; margin-top: 8px; }
+      #panel .row > :first-child { flex: 1; min-width: 0; }
+      #panel .swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      #panel .swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+      #panel .swatch.auto { background: conic-gradient(#C9B58A, #9DB4A0, #9FB1CE, #C99A9A, #B8A5C9, #C9B58A); }
+      #panel .swatch.on { outline: 2px solid var(--primary); outline-offset: 2px; }
+      #panel input.custom { width: 32px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+      #panel .thumb { display: block; width: 100%; max-height: 160px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 8px; }
+      #panel .linkrow { padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+      #panel .linkrow .to { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      #panel .linkrow .to b { flex: 1; font: 600 16px "Cormorant Garamond", Georgia, serif; }
+      #panel .linkrow .to .dir { color: var(--muted); font-size: 12px; }
+      #panel .linkrow input[type="text"] { height: 30px; font-size: 13px; }
+      #panel .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
+      #panel .x:hover { color: var(--danger); }
+      #panel .pnote { display: none; align-items: center; gap: 10px; margin-top: 18px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--success) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--success) 40%, transparent); }
+      #panel .pnote.show { display: flex; }
+      #panel .pnote.error { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+      #panel .pnote .btn { margin-left: auto; height: 26px; min-height: 26px; padding: 0 10px; }
+      @media (prefers-reduced-motion: reduce) { #panel, #tools, #findlist, .btn { transition: none; animation: none; } }
     </style>
   </head>
   <body>
     <header>
-      <h1 id="title">Wallmap</h1>
-      <span id="counts"></span>
+      <h1 id="name">Wallmap</h1>
+      <span id="counts" class="boardonly"></span>
       <span class="spacer"></span>
-      <span id="live" title="Updates live when the CLI or an AI changes this Board"><i></i><span>live</span></span>
-      <button class="btn" id="homeBtn" type="button">Boards</button>
+      <div id="findbox" class="boardonly"><input id="find" type="search" placeholder="Search  /" aria-label="Search Images by Caption" autocomplete="off" /><ul id="findlist" role="listbox"></ul></div>
+      <span id="live" class="boardonly"><i></i><span id="livetext">connecting</span></span>
+      <button class="btn primary boardonly" id="addbtn" title="Add an Image to this Board">+ Add Image</button>
+      <button class="btn boardonly" id="fit" title="Show the whole Board (F)">Fit</button>
+      <button class="btn" id="boardsbtn" title="Your Boards: switch, make a new one, or import">Boards</button>
+      <button class="btn boardonly" id="managebtn" title="History: recent Changes, Undo and Redo, and stopping Wallmap">History</button>
+      <button class="btn" id="theme" title="Light, dark, or follow the system">Theme: auto</button>
+      <span class="coffee-wrap" id="coffeebox"></span>
+      <button class="btn icon" id="settingsbtn" aria-label="Settings" title="Settings (,)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </header>
+    <aside id="settings" role="dialog" aria-label="Settings"></aside>
+    <aside id="manage" role="dialog" aria-label="History"></aside>
+    <div id="home" role="dialog" aria-label="Wallmap home"></div>
+    <div id="stopped"><div><div class="line"></div><div class="circle"></div><h2>Wallmap has stopped</h2><p>It is safe to close this tab. Start Wallmap again with <code>wallmap open</code>.</p></div></div>
     <div id="stage">
-      <canvas id="view" tabindex="0" aria-label="Board"></canvas>
+      <canvas id="view" tabindex="0" role="img" aria-label="The Board. Drag to pan, scroll to zoom."></canvas>
       <div id="tools" hidden></div>
       <div id="hint">Drag to pan, wheel to zoom. Shift-drag selects. Double-click to add or edit a Caption. Drag from an Image's edge dot to another Image to draw a Link.</div>
-      <div id="bar"><input id="quick" type="text" placeholder="Type a Caption and press Enter to add a Placeholder Image" autocomplete="off" /><button class="btn primary" id="quickAdd" type="button">Add</button><label class="btn" for="pick">Pictures…</label><input id="pick" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /></div>
+      <div id="hud"></div>
       <input id="editor" type="text" autocomplete="off" />
       <div id="toast" role="status"></div>
       <div id="drop">Drop pictures here</div>
-      <section id="home"></section>
+      <div id="empty"><div><div class="line"></div><div class="circle"></div><h2>No Images yet</h2><p>Type a Caption to start with a Placeholder Image, or choose pictures.</p><div id="firstbox"><input id="firstcaption" type="text" placeholder="A Caption, such as Socrates" autocomplete="off" aria-label="Caption of the first Image" /><button class="btn primary" id="firstadd" type="button">Add</button><label class="btn" for="firstpick">Pictures…</label><input id="firstpick" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /></div></div></div>
+      <button id="panelhandle" aria-label="Hide or show the side panel" title="Hide or show the side panel">›</button>
+      <aside id="panel" aria-live="polite"></aside>
     </div>
     <script type="module" src="/app.js"></script>
   </body>

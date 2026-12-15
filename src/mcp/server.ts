@@ -155,11 +155,27 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
     {
       title: "Batch",
       description:
-        "Many writes as ONE Change (one undo takes them all back; all or nothing). Each record is an op: add_image, caption, color, move, resize, place, order, picture, remove, link, update_link, unlink, stack_create, stack_add, stack_remove, stack_fan, stack_gather, stack_delete, stack_top, stack_rename, rename_board. " +
+        "Many writes as ONE Change (one undo takes them all back; all or nothing). Each record is an op: add_image, caption, color, move, resize, place, order, picture, remove, link, update_link, unlink, stack_create, stack_add, stack_remove, stack_fan, stack_gather, stack_delete, stack_top, stack_rename, rename_board, board_settings, board_settings_reset. " +
         'Use "as" to name a new Image or Stack and "@name" to use it later in the batch.',
       inputSchema: { summary: z.string().optional(), records: z.array(opObject).min(1).max(2000) },
     },
     run(({ summary, records }) => write(records, summary)),
+  );
+
+  server.registerTool(
+    "settings",
+    {
+      title: "Board settings",
+      description:
+        "This Board's own settings: name, description, placeholderPalette (auto or one colour for every Placeholder Image), drawLinks (true/false). get: the values. set: give values. reset: back to the defaults (the name stays). " +
+        "The user's personal settings (theme, folders, captions) cannot be changed here. Undoable like any Change.",
+      inputSchema: { action: z.enum(["get", "set", "reset"]), values: z.record(z.string(), z.union([z.string(), z.boolean()])).optional() },
+    },
+    run(async ({ action, values }) => {
+      if (action === "get") return read((b) => Object.entries(b.settings()).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n"));
+      if (action === "reset") return write([{ op: "board_settings_reset" }]);
+      return write([{ op: "board_settings", settings: values }]);
+    }),
   );
 
   server.registerTool(

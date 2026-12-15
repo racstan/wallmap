@@ -3,12 +3,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { wallmapHome } from "./home.js";
+import { personalSettings } from "./settings/personal.js";
+
+export { wallmapHome };
 
 const KEEP = 20;
-
-export function wallmapHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.WALLMAP_HOME ? resolve(env.WALLMAP_HOME) : join(homedir(), ".wallmap");
-}
 
 function file(env?: NodeJS.ProcessEnv): string {
   return join(wallmapHome(env), "recent.json");
@@ -61,9 +61,15 @@ export function latestBoard(env?: NodeJS.ProcessEnv): string | undefined {
   return recentBoards(env).find((p) => existsSync(p));
 }
 
-/** The folder new Boards go in (Documents\Wallmap); WALLMAP_BOARDS moves it. */
-export function boardsFolder(env: NodeJS.ProcessEnv = process.env): string {
+/** Documents\Wallmap (WALLMAP_BOARDS moves it): the folder when the personal setting is empty. */
+export function defaultBoardsFolder(env: NodeJS.ProcessEnv = process.env): string {
   return env.WALLMAP_BOARDS ? resolve(env.WALLMAP_BOARDS) : join(homedir(), "Documents", "Wallmap");
+}
+
+/** The folder new Boards go in: the personal setting `boardsFolder`, else the default folder. */
+export function boardsFolder(env: NodeJS.ProcessEnv = process.env): string {
+  const chosen = personalSettings(env).boardsFolder.trim();
+  return chosen ? resolve(chosen) : defaultBoardsFolder(env);
 }
 
 /** Where a Board named on the command line lives: a bare name goes in the default folder, with .wallmap added. */

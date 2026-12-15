@@ -7,7 +7,7 @@ import { pictureFromFile, pictureFromUrl, type Picture } from "./images/source.j
 export const OP_NAMES = [
   "add_image", "caption", "color", "move", "resize", "place", "order", "picture", "remove",
   "link", "update_link", "unlink", "stack_create", "stack_add", "stack_remove", "stack_fan", "stack_gather", "stack_delete", "stack_top", "stack_rename",
-  "rename_board",
+  "rename_board", "board_settings", "board_settings_reset",
 ] as const;
 
 const ref = z.union([z.string(), z.number()]);
@@ -35,6 +35,7 @@ export const opShape = {
   label: z.string().optional(),
   stack: ref.optional().describe("A Stack's name or id."),
   name: z.string().optional().describe("stack_create, stack_rename, rename_board."),
+  settings: z.record(z.string(), z.union([z.string(), z.boolean()])).optional().describe("board_settings: Board setting names and values (name, description, placeholderPalette, drawLinks)."),
 };
 export const opObject = z.object(opShape);
 export type Op = z.infer<typeof opObject>;
@@ -194,6 +195,15 @@ export async function runOps(board: Board, ops: Op[], summary?: string): Promise
         case "rename_board":
           board.rename(need(op.name, "name", n, op.op));
           lines.push(`Board is now called "${op.name}"`);
+          break;
+        case "board_settings": {
+          const s = board.setSettings(need(op.settings, "settings", n, op.op));
+          lines.push(`Board settings: ${Object.entries(s).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")}`);
+          break;
+        }
+        case "board_settings_reset":
+          board.resetSettings();
+          lines.push("Board settings are back to the defaults");
           break;
       }
     });

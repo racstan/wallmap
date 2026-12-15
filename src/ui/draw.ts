@@ -4,7 +4,17 @@ import { autoColour, isLight } from "../model/colour.js";
 import type { Camera } from "./camera.js";
 import { visibleRect } from "./camera.js";
 import { CAPTION_STRIP, CORNERS, SIDES, cornerPoint, edgePoint, centre, hiddenImages, overlaps, shownAs, sidePoint, type Box, type SceneData, type SceneImage } from "./geometry.js";
-import type { Palette } from "./theme.js";
+import { CB_TILES, type Palette } from "./theme.js";
+
+/** The settings that change what is drawn (personal ones and the Board's own). */
+export interface DrawOptions {
+  showCaptions: "always" | "hover" | "never";
+  showLinkLabels: boolean;
+  drawLinks: boolean;
+  /** "auto", or one #RRGGBB for every Placeholder Image without a colour of its own. */
+  placeholderPalette: string;
+  colourBlind: boolean;
+}
 
 export interface View {
   scene: SceneData;
@@ -16,6 +26,9 @@ export interface View {
   linkDrag: { from: number; x: number; y: number; over: number | null } | null;
   marquee: Box | null;
   palette: Palette;
+  opts: DrawOptions;
+  /** A brief ring round an Image the search just found: progress 0 to 1. */
+  pulse: { id: number; t: number } | null;
   /** The picture to draw for a picture id, or undefined while it loads. */
   picture: (id: number) => CanvasImageSource | undefined;
   width: number;
@@ -63,7 +76,7 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
     }
   }
 
-  drawLinks(ctx, v, hidden, viewBox, px);
+  if (v.opts.drawLinks) drawLinks(ctx, v, viewBox, px);
 
   for (const i of v.scene.images) {
     if (hidden.has(i.id)) continue;
@@ -73,6 +86,9 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
     if (stack && !stack.fanned && stack.members.length > 1) drawPile(ctx, i, Math.min(2, stack.members.length - 1), p, px);
     drawImage(ctx, v, i, px, stack && !stack.fanned ? stack : undefined);
   }
+
+  // Link labels go on top of the Images, so two Images close together never cover or clip one
+  if (v.opts.drawLinks && v.opts.showLinkLabels) drawLinkLabels(ctx, v, viewBox, px);
 
   // selection
   for (const id of v.selection) {
@@ -110,6 +126,21 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
     }
   }
 
+  if (v.pulse) {
+    const i = shownAs(v.scene, v.byId, v.pulse.id);
+    if (i) {
+      const t = v.pulse.t;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t) * 0.9;
+      ctx.strokeStyle = p.ring;
+      ctx.lineWidth = (3 + 3 * (1 - t)) * px;
+      const grow = (6 + 26 * t) * px;
+      roundRect(ctx, i.x - grow, i.y - grow, i.w + 2 * grow, i.h + (i.pictureId !== null ? CAPTION_STRIP : 0) + 2 * grow, radius(i, px) + grow);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   if (v.linkDrag) {
     const from = v.byId.get(v.linkDrag.from);
     if (from) {
@@ -140,52 +171,80 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
   }
 }
 
+/** A Placeholder Image's tile: the colour chosen for it, else the Board's one colour, else automatic from the Caption. */
+function tileColour(i: SceneImage, o: DrawOptions): string {
+  if (i.color) return i.color;
+  if (o.placeholderPalette !== "auto") return o.placeholderPalette;
+  if (!o.colourBlind) return autoColour(i.caption);
+  let h = 0;
+  for (let n = 0; n < i.caption.length; n++) h = (h * 31 + i.caption.charCodeAt(n)) >>> 0;
+  return CB_TILES[h % CB_TILES.length]!;
+}
+
 const radius = (i: Box, px: number) => Math.min(14, i.w / 6, i.h / 6) || 2 * px;
 
-function drawLinks(ctx: CanvasRenderingContext2D, v: View, hidden: Set<number>, viewBox: Box, px: number): void {
+/** Where a Link runs on screen: from the edge of one Image to the edge of the other (two Links between the same Images run side by side). */
+function linkEnds(v: View, l: { from: number; to: number }, pairs: Set<string>, px: number): { start: [number, number]; end: [number, number] } | null {
+  const a = shownAs(v.scene, v.byId, l.from);
+  const b = shownAs(v.scene, v.byId, l.to);
+  if (!a || !b || a.id === b.id) return null;
+  let start = edgePoint(a, centre(b));
+  let end = edgePoint(b, centre(a));
+  if (pairs.has(`${l.to}>${l.from}`)) {
+    const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const off = 7 * px;
+    start = [start[0] - (dy / len) * off, start[1] + (dx / len) * off];
+    end = [end[0] - (dy / len) * off, end[1] + (dx / len) * off];
+  }
+  return { start, end };
+}
+
+function linkBox(e: { start: [number, number]; end: [number, number] }, pad: number): Box {
+  return { x: Math.min(e.start[0], e.end[0]) - pad, y: Math.min(e.start[1], e.end[1]) - pad, w: Math.abs(e.end[0] - e.start[0]) + 2 * pad, h: Math.abs(e.end[1] - e.start[1]) + 2 * pad };
+}
+
+function drawLinks(ctx: CanvasRenderingContext2D, v: View, viewBox: Box, px: number): void {
   const p = v.palette;
   const pairs = new Set(v.scene.links.map((l) => `${l.from}>${l.to}`));
   for (const l of v.scene.links) {
-    const a = shownAs(v.scene, v.byId, l.from);
-    const b = shownAs(v.scene, v.byId, l.to);
-    if (!a || !b || a.id === b.id) continue;
-    let start = edgePoint(a, centre(b));
-    let end = edgePoint(b, centre(a));
-    if (pairs.has(`${l.to}>${l.from}`)) {
-      // two Links between the same Images run side by side
-      const dx = end[0] - start[0];
-      const dy = end[1] - start[1];
-      const len = Math.hypot(dx, dy) || 1;
-      const off = 7 * px;
-      start = [start[0] - (dy / len) * off, start[1] + (dx / len) * off];
-      end = [end[0] - (dy / len) * off, end[1] + (dx / len) * off];
-    }
-    const box: Box = { x: Math.min(start[0], end[0]), y: Math.min(start[1], end[1]), w: Math.abs(end[0] - start[0]), h: Math.abs(end[1] - start[1]) };
-    if (!overlaps({ x: box.x - 30, y: box.y - 30, w: box.w + 60, h: box.h + 60 }, viewBox)) continue;
+    const e = linkEnds(v, l, pairs, px);
+    if (!e || !overlaps(linkBox(e, 30), viewBox)) continue;
     const colour = l.color ?? p.gold;
-    const chosen = v.selectedLink === l.id;
     ctx.strokeStyle = colour;
-    ctx.lineWidth = (chosen ? 3.2 : 2) * px;
-    line(ctx, start, end);
-    if (v.camera.scale > 0.08) arrowHead(ctx, start, end, 11 * px, colour);
-    if (l.label && v.camera.scale > 0.3) {
-      const mid: [number, number] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-      ctx.font = `600 ${14 * px}px ${SERIF}`;
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "center";
-      const w = ctx.measureText(l.label).width + 16 * px;
-      ctx.fillStyle = p.surface;
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = px;
-      roundRect(ctx, mid[0] - w / 2, mid[1] - 10 * px, w, 20 * px, 10 * px);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = l.color ?? p.gold;
-      ctx.fillText(l.label, mid[0], mid[1] + px * 0.5);
-      ctx.textAlign = "start";
-    }
+    ctx.lineWidth = (v.selectedLink === l.id ? 3.2 : 2) * px;
+    line(ctx, e.start, e.end);
+    if (v.camera.scale > 0.08) arrowHead(ctx, e.start, e.end, 11 * px, colour);
   }
-  void hidden;
+}
+
+/** The label of each Link: a pill centred on the Link, drawn after the Images so nothing covers it, and never clipped. */
+function drawLinkLabels(ctx: CanvasRenderingContext2D, v: View, viewBox: Box, px: number): void {
+  if (v.camera.scale <= 0.3) return;
+  const p = v.palette;
+  const pairs = new Set(v.scene.links.map((l) => `${l.from}>${l.to}`));
+  ctx.save();
+  ctx.font = `600 ${14 * px}px ${SERIF}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  for (const l of v.scene.links) {
+    if (!l.label) continue;
+    const e = linkEnds(v, l, pairs, px);
+    if (!e || !overlaps(linkBox(e, 60), viewBox)) continue;
+    const colour = l.color ?? p.gold;
+    const mid: [number, number] = [(e.start[0] + e.end[0]) / 2, (e.start[1] + e.end[1]) / 2];
+    const w = ctx.measureText(l.label).width + 18 * px;
+    ctx.fillStyle = p.surface;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = (v.selectedLink === l.id ? 2 : 1) * px;
+    roundRect(ctx, mid[0] - w / 2, mid[1] - 11 * px, w, 22 * px, 11 * px);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = colour;
+    ctx.fillText(l.label, mid[0], mid[1] + px * 0.5);
+  }
+  ctx.restore();
 }
 
 /** The ghost edges of a gathered Stack behind its top Image. */
@@ -207,7 +266,7 @@ function drawImage(ctx: CanvasRenderingContext2D, v: View, i: SceneImage, px: nu
   const screenH = i.h * v.camera.scale;
   const r = radius(i, px);
   const placeholder = i.pictureId === null;
-  const tile = i.color ?? autoColour(i.caption);
+  const tile = tileColour(i, v.opts);
   if (Math.max(screenW, screenH) < 3) {
     ctx.fillStyle = placeholder ? tile : p.borderStrong;
     ctx.fillRect(i.x, i.y, Math.max(i.w, 2 * px), Math.max(i.h, 2 * px));
@@ -250,7 +309,7 @@ function drawImage(ctx: CanvasRenderingContext2D, v: View, i: SceneImage, px: nu
   if (placeholder) {
     ctx.fillStyle = isLight(tile) ? "#16192B" : "#FAF7F0";
     fitText(ctx, i.caption, i.x + 10, i.y + 8, i.w - 20, i.h - 16, 26, 600);
-  } else if (v.camera.scale > 0.22) {
+  } else if (v.camera.scale > 0.22 && (v.opts.showCaptions === "always" || (v.opts.showCaptions === "hover" && (v.hover === i.id || v.selection.has(i.id))))) {
     ctx.fillStyle = p.text;
     ctx.font = `600 ${Math.min(18, CAPTION_STRIP - 6)}px ${SERIF}`;
     ctx.fillText(clip(ctx, i.caption, i.w), i.x + i.w / 2, i.y + i.h + CAPTION_STRIP / 2 - 1);

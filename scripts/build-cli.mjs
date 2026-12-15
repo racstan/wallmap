@@ -1,7 +1,8 @@
 // Bundles the command line program into one file, dist/cli.js. tsc's dist/*.js stay beside it for
 // the library (dist/index.js). node:sqlite is built into Node, so the bundle has no dependencies.
 import * as esbuild from "esbuild";
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 await esbuild.build({
   entryPoints: { cli: "src/cli.ts" },
@@ -35,8 +36,16 @@ const fonts = [
   ["cormorant-garamond", ["500-normal", "600-normal", "600-italic"]],
   ["figtree", ["400-normal", "500-normal", "600-normal"]],
 ];
+/** node_modules/@fontsource/<family>, looked for here and in the folders above (a git worktree shares its parent's). */
+function fontFolder(family) {
+  for (let dir = resolve("."); ; dir = dirname(dir)) {
+    const found = join(dir, "node_modules", "@fontsource", family, "files");
+    if (existsSync(found)) return found;
+    if (dirname(dir) === dir) throw new Error(`@fontsource/${family} is not installed. Run npm install.`);
+  }
+}
 for (const [family, cuts] of fonts) {
   for (const cut of cuts) {
-    cpSync(`node_modules/@fontsource/${family}/files/${family}-latin-${cut}.woff2`, `dist/ui/fonts/${family}-latin-${cut}.woff2`);
+    cpSync(join(fontFolder(family), `${family}-latin-${cut}.woff2`), `dist/ui/fonts/${family}-latin-${cut}.woff2`);
   }
 }

@@ -14,3 +14,5 @@ A connection must open or create a Board before writing (`boards`); until then r
 - `history`: `list`, `undo`, `redo`.
 
 The single-write tools and `batch` share one op engine (`src/ops.ts`), which the dashboard's server also uses. Pictures from `file` or `url` are loaded first, then the writes run together. URLs: http and https only, image types only, 25 MB.
+
+- `settings` (get, set, reset) and the batch ops `board_settings` / `board_settings_reset`: this Board's `name`, `description`, `placeholderPalette`, `drawLinks`. Personal settings are refused: an AI cannot change how the user's Wallmap looks or behaves. See [settings](settings.md).
