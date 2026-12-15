@@ -1,9 +1,10 @@
 name: Test
 
+# Runs only for releases: when a v* tag is pushed, or by hand (Actions > Test > Run workflow).
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
