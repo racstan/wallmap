@@ -1,6 +1,6 @@
-// The home page: Recent Walls, New Wall, Open a Wall, Import JSON Canvas, and Stop Wallmap. It is shown
-// when no Wall is open, and again from the header's Walls button. Sections are collapsible and remember
-// whether they were open.
+// The home page: a New Wall box, Recent Walls as cards, then Open a Wall file and Import JSON Canvas
+// (collapsible, remembered), and Stop Wallmap in the footer. It is shown when no Wall is open, and again
+// from the header's Walls button. The header above it already carries the logo and the name.
 import { get, post, upload } from "./api.js";
 import { remember } from "./prefs.js";
 
@@ -62,23 +62,18 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
 
   const top = el("div", "", "htop");
   const brand = el("div");
-  const mark = document.createElement("img");
-  mark.src = "/brand/logo.png";
-  mark.alt = "";
-  const title = el("div", "", "hlogo");
-  title.append(mark, el("h1", "Wallmap", "hbrand"));
-  brand.append(title, el("p", "Walls of Images, kept on this computer.", "hsub"));
-  const topButtons = el("div", "", "hbtns");
+  brand.append(el("h1", "Your Walls", "hbrand"), el("p", "Walls of Images, kept on this computer.", "hsub"));
+  top.append(brand);
   if (ctx.back) {
-    const back = el("button", `Back to ${data.currentName || "your Wall"}`, "btn");
+    const back = el("button", `← Back to ${data.currentName || "your Wall"}`, "btn");
     back.addEventListener("click", ctx.back);
-    topButtons.append(back);
+    top.append(back);
   }
-  const stopBtn = el("button", "Stop Wallmap", "btn");
+  const foot = el("div", "", "hfoot");
+  const stopBtn = el("button", "Stop Wallmap", "hlink");
   stopBtn.title = "Stops Wallmap on this computer. Your Walls stay as they are.";
   stopBtn.addEventListener("click", ctx.stop);
-  topButtons.append(stopBtn);
-  top.append(brand, topButtons);
+  foot.append(el("span", "Wallmap runs on this computer only. Your Walls stay as they are when it stops."), stopBtn);
 
   const openPath = async (path: string) => {
     say("Opening…");
@@ -91,28 +86,34 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   };
 
   // ---- Recent Walls
-  const recent = section("recent", "Recent Walls", true);
-  if (data.recent.length === 0) recent.body.append(el("p", "No Walls yet. Make one below, or import a JSON Canvas file.", "hnote"));
+  const recent = el("section", "", "hrecent");
+  recent.append(el("h2", "Recent", "hlabel"));
+  if (data.recent.length === 0) recent.append(el("p", "No Walls yet. Name one above to start.", "hnote"));
+  const grid = el("div", "", "hgrid");
   for (const t of data.recent) {
-    const row = el("div", "", "hrow");
-    const text = el("div", "", "htext");
-    text.append(el("b", t.name), el("span", t.path, "hpath"));
+    const card = el(t.open || !t.exists ? "div" : "button", "", "hcard");
+    if (t.open) card.classList.add("current");
+    if (!t.exists) card.classList.add("gone");
+    const head = el("div", "", "hcardtop");
+    head.append(el("b", t.name));
+    if (t.open) head.append(el("span", "Open now", "hpill"));
+    const path = el("span", t.path, "hpath");
+    path.title = t.path;
     const meta = el("span", t.exists ? (t.at ? `Opened ${when(t.at)}` : "") : "Missing: the file is not there", "hmeta");
     if (!t.exists) meta.classList.add("missing");
-    text.append(meta);
-    row.append(text);
-    if (t.open) row.append(el("span", "Open now", "hmeta"));
-    else {
-      const b = el("button", "Open", "btn");
-      b.disabled = !t.exists;
-      b.addEventListener("click", () => void openPath(t.path));
-      row.append(b);
+    card.append(head, path, meta);
+    if (card instanceof HTMLButtonElement) {
+      card.type = "button";
+      card.setAttribute("aria-label", `Open ${t.name}`);
+      card.addEventListener("click", () => void openPath(t.path));
     }
-    recent.body.append(row);
+    grid.append(card);
   }
+  recent.append(grid);
 
   // ---- New Wall
-  const made = section("new", "New Wall", data.recent.length === 0);
+  const made = { root: el("section", "", "hnew"), body: el("div") };
+  made.root.append(el("h2", "New Wall", "hlabel"), made.body);
   const nameIn = el("input");
   nameIn.placeholder = "Name, such as Greek philosophers";
   nameIn.setAttribute("aria-label", "Name of the new Wall");
@@ -126,7 +127,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   const saveFolder = el("button", "Use this folder", "btn");
   const resetFolder = el("button", "Back to Documents\\Wallmap", "btn");
   folderRow.append(folderIn, saveFolder, resetFolder);
-  const changeFolder = el("button", "Change folder", "btn small");
+  const changeFolder = el("button", "Change folder", "hlink");
   changeFolder.addEventListener("click", () => {
     folderRow.style.display = folderRow.style.display === "none" ? "flex" : "none";
   });
@@ -164,7 +165,7 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   made.body.append(nameRow, whereRow, folderRow);
 
   // ---- Open a Wall
-  const opener = section("open", "Open a Wall", false);
+  const opener = section("open", "Open a Wall file", false);
   opener.body.append(el("p", `Walls in ${data.folder}`, "hnote"));
   if (data.files.length === 0) opener.body.append(el("p", "No Wall files in that folder yet.", "hnote"));
   for (const f of data.files) {
@@ -225,7 +226,9 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   imp.body.append(impRow, report, cont);
 
   const page = el("div", "", "hpage");
-  page.append(top, status, recent.root, made.root, opener.root, imp.root);
+  const more = el("section", "", "hmore");
+  more.append(el("h2", "More ways to start", "hlabel"), opener.root, imp.root);
+  page.append(top, status, made.root, recent, more, foot);
   root.replaceChildren(page);
   if (data.recent.length === 0) nameIn.focus();
 }

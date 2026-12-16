@@ -150,12 +150,32 @@
       /* home */
       #home { position: fixed; top: 56px; left: 0; right: 0; bottom: 0; z-index: 35; display: none; overflow: auto; background: var(--bg); }
       #home.open { display: block; }
-      #home .hpage { width: min(760px, 100%); margin: 0 auto; padding: 40px 24px 64px; }
-      #home .htop { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-      #home .hlogo { display: flex; align-items: center; gap: 14px; }
-      #home .hlogo img { width: 56px; height: 56px; flex: none; }
-      #home .hbrand { margin: 0; max-width: none; font: 600 44px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; }
-      #home .hsub { margin: 4px 0 0; color: var(--muted); }
+      #home .hpage { width: min(860px, 100%); margin: 0 auto; padding: 48px 28px 40px; }
+      #home .htop { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+      #home .hbrand { margin: 0; max-width: none; font: 600 42px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; }
+      #home .hsub { margin: 6px 0 0; color: var(--muted); }
+      #home .hlabel { margin: 0 0 10px; color: var(--muted); font: 600 11.5px/1 Figtree, system-ui, sans-serif; letter-spacing: 0.09em; text-transform: uppercase; }
+      #home .hnew { padding: 18px 20px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: 0 1px 2px rgba(22, 25, 43, 0.04); }
+      #home .hnew .hline { margin: 0; }
+      #home .hnew .hline + .hline { margin-top: 8px; }
+      #home .hnew .hnote { margin: 0; font-size: 12.5px; }
+      #home .hrecent, #home .hmore { margin-top: 32px; }
+      #home .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+      #home .hcard { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; text-align: left; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font: 400 14px Figtree, system-ui, sans-serif; transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease); }
+      #home button.hcard { cursor: pointer; }
+      #home button.hcard:hover { border-color: var(--border-strong); box-shadow: 0 6px 18px rgba(22, 25, 43, 0.08); transform: translateY(-1px); }
+      #home button.hcard:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      #home .hcard.current { border-color: var(--gold); }
+      #home .hcard.gone { opacity: 0.6; }
+      #home .hcardtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      #home .hcard b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 20px/1.2 "Cormorant Garamond", Georgia, serif; }
+      #home .hcard .hpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+      #home .hpill { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--gold-wash, rgba(165, 121, 42, 0.14)); color: var(--gold); font-size: 11.5px; font-weight: 600; }
+      #home .hmore .hsection { margin: 0 0 10px; }
+      #home .hmore summary h2 { font-size: 19px; }
+      #home .hlink { padding: 0; border: 0; background: none; color: var(--muted); font: 500 12.5px Figtree, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+      #home .hlink:hover { color: var(--text); }
+      #home .hfoot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
       #home .hbtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
       #home .hnote { margin: 8px 0; color: var(--muted); font-size: 13.5px; }
       #home .hnote.error, #home .hmeta.missing { color: var(--warning); }
