@@ -73,8 +73,24 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
   };
 
   const field = (label: string, ...kids: Node[]) => {
-    const g = el("div", "", "group");
+    const g = el("section", "", "group");
     g.append(el("div", label, "caps"), ...kids);
+    return g;
+  };
+  /** The top of a panel: title, a small kind/ID line under it, and the round × that closes it. */
+  const head = (title: string, kind: string): HTMLElement => {
+    const h = el("div", "", "phead");
+    const t = el("div", "", "ptitle");
+    const h2 = el("h2", title);
+    t.append(h2, el("div", kind, "caps"));
+    h.append(t, closer());
+    titleEl = h2;
+    return h;
+  };
+  /** A quiet red text button at the foot of a panel. */
+  const danger = (text: string, onClick: () => void) => {
+    const g = el("div", "", "pfoot");
+    g.append(button(text, onClick, "plink danger"));
     return g;
   };
   const button = (text: string, onClick: () => void, cls = "btn small") => {
@@ -110,8 +126,10 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
   };
 
   const closer = () => {
-    const b = el("button", "Close", "btn small closer");
+    const b = el("button", "×", "closer");
     b.type = "button";
+    b.title = "Close (Esc)";
+    b.setAttribute("aria-label", "Close");
     b.addEventListener("click", deps.deselect);
     return b;
   };
@@ -129,19 +147,47 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     const row = el("div", "", "row");
     row.append(input, add);
     queueMicrotask(() => input.focus());
+    const pics = filePicker("Choose pictures or videos…", true, (files) => void deps.addFiles(files));
+    pics.classList.add("pdrop");
+    pics.append(el("span", "or drop or paste them onto the Wall", "hintline"));
     return [
-      closer(),
-      el("h2", "New Image"),
-      el("p", "Type a Caption to make a Placeholder Image, or choose pictures. You can also drop or paste pictures onto the Wall."),
-      field("Caption", row),
-      field("Pictures", filePicker("Pictures…", true, (files) => void deps.addFiles(files))),
+      head("New Image", "Add to this Wall"),
+      field("Placeholder Image", row, el("p", "A coloured tile with its Caption on it. You can give it a picture later.", "hintline")),
+      field("Pictures", pics),
     ];
   }
 
   function imagePanel(i: SceneImage, scene: SceneData): HTMLElement[] {
     const placeholder = i.pictureId === null;
-    titleEl = el("h2", name(i));
-    const out: HTMLElement[] = [closer(), titleEl, el("div", `${placeholder ? "Placeholder Image" : "Image"} #${i.id}`, "caps")];
+    const out: HTMLElement[] = [head(name(i), `${placeholder ? "Placeholder Image" : i.moving === "video" ? "Video" : "Image"} #${i.id}`)];
+
+    // the picture first, as a preview, with its few actions under it
+    if (!placeholder) {
+      const pic = el("div", "", "ppreview");
+      if (i.moving === "video") {
+        const vid = el("video", "", "thumb");
+        vid.src = `/api/picture/${i.pictureId}`;
+        vid.muted = true;
+        vid.preload = "metadata";
+        vid.setAttribute("aria-label", "Video");
+        pic.append(vid);
+      } else {
+        const img = el("img", "", "thumb");
+        img.src = `/api/picture/${i.pictureId}`;
+        img.alt = "";
+        pic.append(img);
+      }
+      const acts = el("div", "", "btns");
+      if (i.moving) {
+        const pid = i.pictureId!;
+        const play = button(deps.moving.isPlaying(pid) ? "Pause" : "Play", () => deps.moving.toggle(pid));
+        play.title = "Overrides the Moving Images setting for this picture until the page reloads";
+        acts.append(play);
+      }
+      acts.append(filePicker("Replace…", false, (files) => void deps.uploadPicture(i.id, files[0]!)));
+      pic.append(acts);
+      out.push(pic);
+    }
 
     // Caption
     const cap = textInput(i.caption, placeholder ? "Caption (shown on the tile)" : "Caption", "Caption");
@@ -177,7 +223,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
         commit();
       }
     });
-    const descGroup = field("Description", desc, el("p", "Saved when you click away, or with Ctrl+Enter. The Wall shows only the Caption.", "hintline"));
+    const descGroup = field("Description", desc, el("p", "Saves when you click away (or Ctrl+Enter). Only the Caption shows on the Wall.", "hintline"));
     out.push(descGroup);
 
     // Colour (the tile of a Placeholder Image)
@@ -210,31 +256,13 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
       out.push(field("Colour", sw));
     }
 
-    // Picture
-    const pic = el("div");
-    if (!placeholder) {
-      if (i.moving === "video") {
-        const vid = el("video", "", "thumb");
-        vid.src = `/api/picture/${i.pictureId}`;
-        vid.muted = true;
-        vid.preload = "metadata";
-        vid.setAttribute("aria-label", "Video");
-        pic.append(vid);
-      } else {
-        const img = el("img", "", "thumb");
-        img.src = `/api/picture/${i.pictureId}`;
-        img.alt = "";
-        pic.append(img);
-      }
-      if (i.moving) {
-        const pid = i.pictureId!;
-        const play = button(deps.moving.isPlaying(pid) ? "Pause" : "Play", () => deps.moving.toggle(pid));
-        play.title = "Overrides the Moving Images setting for this picture until the page reloads";
-        pic.append(play);
-      }
-    } else pic.append(el("p", "No picture yet. Giving it one keeps its place, size, Stack and Links."));
-    pic.append(filePicker(placeholder ? "Choose a picture…" : "Replace picture…", false, (files) => void deps.uploadPicture(i.id, files[0]!)));
-    out.push(field("Picture", pic));
+    // a Placeholder Image can be given a picture
+    if (placeholder) {
+      const pick = filePicker("Choose a picture…", false, (files) => void deps.uploadPicture(i.id, files[0]!));
+      pick.classList.add("pdrop");
+      pick.append(el("span", "It keeps its place, size, Stack and Links.", "hintline"));
+      out.push(field("Picture", pick));
+    }
 
     // Links
     const links = scene.links.filter((l) => l.from === i.id || l.to === i.id);
@@ -262,7 +290,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
       row.append(to, label);
       lg.append(row);
     }
-    out.push(field("Links", lg));
+    out.push(field(links.length ? `Links · ${links.length}` : "Links", lg));
 
     // Stack
     const sg = el("div");
@@ -288,14 +316,12 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     out.push(field("Stack", sg));
 
     // Delete
-    const del = el("div", "", "group");
-    del.append(button("Delete Image", () => void save([{ op: "remove", images: [i.id] }], { note: "Deleted." }), "btn small danger"));
-    out.push(del);
+    out.push(danger(placeholder ? "Delete this Placeholder Image" : "Delete this Image", () => void save([{ op: "remove", images: [i.id] }], { note: "Deleted." })));
     return out;
   }
 
   function manyPanel(images: SceneImage[], scene: SceneData): HTMLElement[] {
-    const out: HTMLElement[] = [closer(), el("h2", `${images.length} Images`), el("p", "Shift-click adds or removes an Image. Dragging moves them together.")];
+    const out: HTMLElement[] = [head(`${images.length} Images`, "Selected"), el("p", "Shift-click adds or removes an Image. Dragging moves them together.", "hintline")];
     const ids = images.map((i) => i.id);
     if (images.every((i) => i.stackId === null)) {
       const input = textInput(`Stack ${scene.stacks.length + 1}`, "Name of the Stack", "Name of the Stack");
@@ -303,9 +329,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
       row.append(input, button("Make Stack", () => input.value.trim() && void save([{ op: "stack_create", name: input.value.trim(), images: ids }], { select: ids })));
       out.push(field("Stack", row));
     }
-    const del = el("div", "", "group");
-    del.append(button(`Delete ${images.length} Images`, () => void save([{ op: "remove", images: ids }], { note: "Deleted." }), "btn small danger"));
-    out.push(del);
+    out.push(danger(`Delete these ${images.length} Images`, () => void save([{ op: "remove", images: ids }], { note: "Deleted." })));
     return out;
   }
 
@@ -318,9 +342,21 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     label.addEventListener("change", () => {
       if (label.value.trim() !== l.label) void save([{ op: "update_link", link: l.id, label: label.value }]);
     });
-    const del = el("div", "", "group");
-    del.append(button("Delete Link", () => void save([{ op: "unlink", from: l.from, to: l.to }], { note: "Deleted." }), "btn small danger"));
-    return [closer(), el("h2", `${name(a)} → ${name(b)}`), el("div", `Link L${l.id}`, "caps"), field("Label", label), del];
+    const ends = el("div", "", "pends");
+    for (const [kind, img] of [["From", a], ["To", b]] as const) {
+      const r = el("button", "", "pend");
+      r.type = "button";
+      r.title = "Show this Image";
+      r.append(el("span", kind, "dir"), el("b", name(img)));
+      r.addEventListener("click", () => img && deps.focusImage(img.id));
+      ends.append(r);
+    }
+    return [
+      head(`${name(a)} → ${name(b)}`, `Link L${l.id}`),
+      field("Label", label, el("p", "Shown on the Link's line on the Wall.", "hintline")),
+      field("Joins", ends),
+      danger("Delete this Link", () => void save([{ op: "unlink", from: l.from, to: l.to }], { note: "Deleted." })),
+    ];
   }
 
   const render = (force = false) => {
@@ -338,6 +374,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
       paintNote();
       return;
     }
+    const other = key.split("|").slice(1).join("|") !== lastKey.split("|").slice(1).join("|");
     if (key !== lastKey) noteText = ""; // a different thing is shown: the old "Saved." does not belong to it
     lastKey = key;
     titleEl = null;
@@ -353,6 +390,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     noteEl = el("div", "", "pnote");
     noteEl.setAttribute("role", "status");
     root.replaceChildren(...kids, noteEl);
+    if (other) root.scrollTop = 0; // another Image, Link or form starts at the top
     root.classList.toggle("open", kids.length > 0);
     paintNote();
   };

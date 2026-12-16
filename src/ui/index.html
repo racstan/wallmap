@@ -209,21 +209,40 @@
       #empty label.btn { display: inline-flex; align-items: center; }
 
       /* the Image panel (right-hand, collapsible, remembered) */
-      #panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--pw); padding: 24px; overflow-wrap: anywhere; background: var(--bg); border-left: 1px solid var(--border); transform: translateX(100%); transition: transform 260ms var(--ease); overflow-y: auto; z-index: 4; }
+      #panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--pw); padding: 0 20px 20px; overflow-wrap: anywhere; background: var(--bg); border-left: 1px solid var(--border); transform: translateX(100%); transition: transform 260ms var(--ease); overflow-y: auto; z-index: 4; }
       #panel.open { transform: none; }
       #panel.open.collapsed { transform: translateX(100%); }
       #panelhandle { position: absolute; top: 14px; right: 0; z-index: 5; width: 26px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-right: 0; border-radius: 10px 0 0 10px; background: var(--bg); color: var(--muted); font: 500 16px Figtree, sans-serif; cursor: pointer; display: none; transition: right 260ms var(--ease); }
       #panelhandle:hover { color: var(--text); background: var(--surface-2); }
       #stage.panel-has #panelhandle { display: block; }
       #stage.panel-open #panelhandle { right: var(--pw); }
-      #panel .closer { position: absolute; top: 16px; right: 16px; }
-      #panel h2 { margin: 0 0 4px; padding-right: 64px; font: 600 22px/1.15 "Cormorant Garamond", Georgia, serif; overflow-wrap: anywhere; word-break: break-word; }
-      #panel .caps { font: 600 11px Figtree, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+      #panel .phead { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: 12px; margin: 0 -20px; padding: 18px 20px 12px; background: var(--bg); border-bottom: 1px solid transparent; }
+      #panel .phead .ptitle { flex: 1; min-width: 0; }
+      #panel .phead .caps { margin: 3px 0 0; }
+      #panel .closer { flex: none; width: 30px; height: 30px; margin: -2px -6px 0 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font: 400 22px/1 Figtree, sans-serif; cursor: pointer; }
+      #panel .closer:hover { background: var(--surface-2); color: var(--text); }
+      #panel .closer:focus-visible { outline: 2px solid var(--ring); }
+      #panel h2 { margin: 0; font: 600 24px/1.15 "Cormorant Garamond", Georgia, serif; overflow-wrap: anywhere; word-break: break-word; }
+      #panel .caps { font: 600 10.5px Figtree, sans-serif; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+      #panel .ppreview { margin: 4px 0 0; }
+      #panel .ppreview .thumb { max-height: 200px; margin-bottom: 8px; }
+      #panel .pdrop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 12px; border: 1px dashed var(--border-strong); border-radius: 12px; text-align: center; }
+      #panel .pdrop .hintline { margin: 0; }
+      #panel .pfoot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border); }
+      #panel .plink { padding: 4px 0; border: 0; background: none; color: var(--muted); font: 500 13px Figtree, sans-serif; cursor: pointer; }
+      #panel .plink.danger { color: var(--danger); }
+      #panel .plink:hover { text-decoration: underline; text-underline-offset: 3px; }
+      #panel .pends { display: flex; flex-direction: column; gap: 6px; }
+      #panel .pend { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+      #panel .pend:hover { border-color: var(--border-strong); }
+      #panel .pend .dir { width: 34px; flex: none; color: var(--muted); font-size: 12px; }
+      #panel .pend b { font: 600 17px "Cormorant Garamond", Georgia, serif; }
       #panel .caps.gold { color: var(--gold); }
       #panel p { margin: 8px 0; font-size: 13px; color: var(--muted); }
-      #panel .group { margin-top: 20px; }
+      #panel .group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+      #panel .phead + .group, #panel .ppreview + .group, #panel .phead + .hintline + .group { border-top: 0; padding-top: 0; }
       #panel .btn { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
-      #panel input[type="text"], #panel select { width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px Figtree, sans-serif; }
+      #panel input[type="text"], #panel select { width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 400 14px Figtree, sans-serif; }
       #panel input[type="text"]:focus, #panel select:focus { border-color: var(--ring); outline: none; }
       #panel .btns { display: flex; flex-wrap: wrap; gap: 6px; }
       #panel .row { display: flex; gap: 8px; margin-top: 8px; }
@@ -234,18 +253,18 @@
       #panel .swatch.on { outline: 2px solid var(--primary); outline-offset: 2px; }
       #panel input.custom { width: 32px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
       #panel .thumb { display: block; width: 100%; max-height: 160px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 8px; }
-      #panel textarea { display: block; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px/1.45 Figtree, sans-serif; }
+      #panel textarea { display: block; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 400 14px/1.45 Figtree, sans-serif; }
       #panel textarea:focus { border-color: var(--ring); outline: none; }
-      #panel .hintline { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+      #panel .hintline { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
       #panel video.thumb { background: #000; }
-      #panel .linkrow { padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+      #panel .linkrow { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 13px; }
       #panel .linkrow .to { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
       #panel .linkrow .to b { flex: 1; font: 600 16px "Cormorant Garamond", Georgia, serif; }
       #panel .linkrow .to .dir { color: var(--muted); font-size: 12px; }
       #panel .linkrow input[type="text"] { height: 30px; font-size: 13px; }
       #panel .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
       #panel .x:hover { color: var(--danger); }
-      #panel .pnote { display: none; align-items: center; gap: 10px; margin-top: 18px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--success) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--success) 40%, transparent); }
+      #panel .pnote { display: none; position: sticky; bottom: 0; z-index: 2; align-items: center; gap: 10px; margin-top: 18px; box-shadow: 0 -8px 16px var(--bg); padding: 8px 10px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--success) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--success) 40%, transparent); }
       #panel .pnote.show { display: flex; }
       #panel .pnote.error { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
       #panel .pnote .btn { margin-left: auto; height: 26px; min-height: 26px; padding: 0 10px; }
