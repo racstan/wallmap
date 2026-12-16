@@ -147,7 +147,16 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
     if (!name) return say("Give the Wall a name first.", true);
     create.disabled = true;
     try {
-      await post("/api/home/new", { name });
+      const bridge = window.wallmapDesktop;
+      if (bridge) {
+        // The desktop app asks where to save; cancelling does nothing.
+        const path = await bridge.chooseNewWall(name);
+        if (!path) {
+          create.disabled = false;
+          return;
+        }
+        await post("/api/home/new", { name, path });
+      } else await post("/api/home/new", { name });
       ctx.switched();
     } catch (e) {
       say((e as Error).message, true);
@@ -191,6 +200,16 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
   pathRow.style.marginTop = "14px";
   pathRow.append(pathIn, pathGo);
   opener.body.append(pathRow);
+  const bridge = window.wallmapDesktop;
+  if (bridge) {
+    const choose = el("button", "Choose a file…", "btn");
+    choose.addEventListener("click", () => {
+      void bridge.chooseWallFile().then((path) => {
+        if (path) void openPath(path);
+      });
+    });
+    opener.body.append(choose);
+  }
 
   // ---- Import JSON Canvas
   const imp = section("import", "Import JSON Canvas", false);

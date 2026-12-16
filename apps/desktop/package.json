@@ -1,0 +1,73 @@
+{
+  "name": "wallmap-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Wallmap desktop app: an Electron shell around the local dashboard.",
+  "author": "Rachit Asthana",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "main": "build/main.mjs",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "npm --prefix ../.. run build && node build.mjs",
+    "build:app": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "smoke": "node scripts/smoke.mjs",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.rizstack.wallmap",
+    "productName": "Wallmap",
+    "copyright": "Copyright (c) Rachit Asthana",
+    "directories": {
+      "output": "release",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "build/**",
+      "build-resources/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "build/ui/**"
+    ],
+    "icon": "build-resources/icon.png",
+    "fileAssociations": [
+      {
+        "ext": "wallmap",
+        "name": "Wallmap Wall",
+        "description": "Wallmap Wall",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.productivity",
+      "identity": null
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Graphics"
+    }
+  }
+}
