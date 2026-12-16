@@ -13,7 +13,7 @@
 - **Home (`home.ts`):** Recent Walls (a missing file says "Missing", Open disabled), New Wall ("Saved in <folder>", Change folder saves the personal setting `wallsFolder`), Open a Wall (files in the folder, or a full path), Import JSON Canvas (`POST /api/home/import`, then "Open the new Wall"). **Stop Wallmap** is at the top.
 - **History (`manage.ts`):** Undo and Redo, recent Changes with who made them (you in the page, you at the command line, an AI assistant), Stop Wallmap. Stopping shows "Wallmap has stopped. It is safe to close this tab."
 - **Empty Wall:** "No Images yet", a box for the first Caption and a Pictures… button.
-- **Search:** the header box asks `/api/search` (Captions and Descriptions; Caption matches first, a Description-only match says so); Enter or a click selects the Image, eases the camera to it and rings it. With animation reduced or off the camera jumps.
+- **Search:** the header box asks `/api/search` (IDs, Captions, Descriptions and Link labels; an ID match first, then Caption matches, a Description-only match says so). Images show as `#12`, Links as `L3` (in the results and the panel's caps line); an Image with no Caption shows its `#12` dimmed where the Caption goes. Enter or a click selects the Image (eases the camera to it and rings it) or the Link (fits its two Images). With animation reduced or off the camera jumps.
 - Placeholder Images draw their Caption on a tile (automatic colour from the Caption, or the user's choice); picture Images fill the card and show the Caption below. A gathered Stack shows only its top Image with a pile edge; a fanned one shows a dashed frame.
 - Backdrops are planned, not drawn yet.
 

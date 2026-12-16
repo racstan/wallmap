@@ -377,11 +377,19 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       if (!sameSite) return json(res, 403, { error: "Not from another site." });
       if (!wall) return json(res, 409, { error: "No Wall is open." });
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const found = q ? wall.images().filter((i) => i.caption.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)) : [];
-      // a Caption match comes before one only in the Description
-      const rank = (i: { caption: string }) => (i.caption.toLowerCase().startsWith(q) ? 0 : i.caption.toLowerCase().includes(q) ? 1 : 2);
+      // an ID finds one thing: "12" or "#12" an Image, "L3", "link 3" or "link #3" a Link
+      const linkId = /^(?:l|link\s*)#?\s*(\d+)$/.exec(q)?.[1];
+      const imageId = /^#?\s*(\d+)$/.exec(q)?.[1];
+      const found = q ? wall.images().filter((i) => String(i.id) === imageId || i.caption.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)) : [];
+      // the ID first, then a Caption match, then one only in the Description
+      const rank = (i: { id: number; caption: string }) => (String(i.id) === imageId ? -1 : i.caption.toLowerCase().startsWith(q) ? 0 : i.caption.toLowerCase().includes(q) ? 1 : 2);
       found.sort((a, b) => rank(a) - rank(b) || a.caption.localeCompare(b.caption));
-      return json(res, 200, { images: found.slice(0, 20).map((i) => ({ id: i.id, caption: i.caption, description: i.description.slice(0, 200), x: i.x, y: i.y, w: i.w, h: i.h, hasPicture: i.pictureId !== null })) });
+      const links = q ? wall.links().filter((l) => String(l.id) === linkId || (l.label !== "" && l.label.toLowerCase().includes(q))) : [];
+      links.sort((a, b) => Number(String(b.id) === linkId) - Number(String(a.id) === linkId) || a.id - b.id);
+      return json(res, 200, {
+        images: found.slice(0, 20).map((i) => ({ id: i.id, caption: i.caption, description: i.description.slice(0, 200), x: i.x, y: i.y, w: i.w, h: i.h, hasPicture: i.pictureId !== null })),
+        links: links.slice(0, 10).map((l) => ({ id: l.id, from: l.from, to: l.to, label: l.label })),
+      });
     }
     if (route === "/api/wall") {
       if (!sameSite) return json(res, 403, { error: "Not from another site." });

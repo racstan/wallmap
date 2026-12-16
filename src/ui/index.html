@@ -64,7 +64,7 @@
       #findbox { position: relative; flex: 1 1 220px; max-width: 220px; min-width: 90px; }
       #find { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px Figtree, sans-serif; }
       #find:focus { border-color: var(--ring); outline: none; }
-      #findlist { position: absolute; top: 42px; right: 0; width: 340px; z-index: 20; margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(22, 25, 43, 0.12); overflow: hidden; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
+      #findlist { position: absolute; top: 42px; left: 0; width: 340px; max-width: calc(100vw - 24px); z-index: 20; margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(22, 25, 43, 0.12); overflow: hidden; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
       #findlist.open { opacity: 1; transform: none; pointer-events: auto; }
       #findlist:empty { display: none; }
       #findlist li { padding: 7px 12px; font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
@@ -221,7 +221,7 @@
       <h1 id="name">Wallmap</h1>
       <span id="counts" class="wallonly"></span>
       <span class="spacer"></span>
-      <div id="findbox" class="wallonly"><input id="find" type="search" placeholder="Search  /" aria-label="Search Images by Caption or Description" autocomplete="off" /><ul id="findlist" role="listbox"></ul></div>
+      <div id="findbox" class="wallonly"><input id="find" type="search" placeholder="Search  /" aria-label="Search by ID (#12, L3), Caption, Description or Link label" autocomplete="off" /><ul id="findlist" role="listbox"></ul></div>
       <span id="live" class="wallonly"><i></i><span id="livetext">connecting</span></span>
       <button class="btn primary wallonly" id="addbtn" title="Add an Image to this Wall">+ Add Image</button>
       <button class="btn icon wallonly" id="undobtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>

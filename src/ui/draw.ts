@@ -303,17 +303,21 @@ function drawImage(ctx: CanvasRenderingContext2D, v: View, i: SceneImage, px: nu
   ctx.stroke();
 
   // the Caption: on the tile for a Placeholder Image, below the card otherwise
-  if (!i.caption || screenW < 36) return;
+  // with no Caption, its ID (#12) stands in, dimmed, so it can still be found and named
+  const text = i.caption || `#${i.id}`;
+  if (screenW < 36) return;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  ctx.globalAlpha = i.caption ? 1 : 0.55;
   if (placeholder) {
     ctx.fillStyle = isLight(tile) ? "#16192B" : "#FAF7F0";
-    fitText(ctx, i.caption, i.x + 10, i.y + 8, i.w - 20, i.h - 16, 26, 600);
+    fitText(ctx, text, i.x + 10, i.y + 8, i.w - 20, i.h - 16, 26, 600);
   } else if (v.camera.scale > 0.22 && (v.opts.showCaptions === "always" || (v.opts.showCaptions === "hover" && (v.hover === i.id || v.selection.has(i.id))))) {
     ctx.fillStyle = p.text;
     ctx.font = `600 ${Math.min(18, CAPTION_STRIP - 6)}px ${SERIF}`;
-    ctx.fillText(clip(ctx, i.caption, i.w), i.x + i.w / 2, i.y + i.h + CAPTION_STRIP / 2 - 1);
+    ctx.fillText(clip(ctx, text, i.w), i.x + i.w / 2, i.y + i.h + CAPTION_STRIP / 2 - 1);
   }
+  ctx.globalAlpha = 1;
   if (stack && v.camera.scale > 0.22) {
     const label = `${stack.name}  ×${stack.members.length}`;
     ctx.font = `600 ${11 * px}px ${SANS}`;

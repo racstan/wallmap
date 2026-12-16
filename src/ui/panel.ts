@@ -141,7 +141,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
   function imagePanel(i: SceneImage, scene: SceneData): HTMLElement[] {
     const placeholder = i.pictureId === null;
     titleEl = el("h2", name(i));
-    const out: HTMLElement[] = [closer(), titleEl, el("div", placeholder ? "Placeholder Image" : "Image", "caps")];
+    const out: HTMLElement[] = [closer(), titleEl, el("div", `${placeholder ? "Placeholder Image" : "Image"} #${i.id}`, "caps")];
 
     // Caption
     const cap = textInput(i.caption, placeholder ? "Caption (shown on the tile)" : "Caption", "Caption");
@@ -320,7 +320,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     });
     const del = el("div", "", "group");
     del.append(button("Delete Link", () => void save([{ op: "unlink", from: l.from, to: l.to }], { note: "Deleted." }), "btn small danger"));
-    return [closer(), el("h2", `${name(a)} → ${name(b)}`), el("div", "Link", "caps"), field("Label", label), del];
+    return [closer(), el("h2", `${name(a)} → ${name(b)}`), el("div", `Link L${l.id}`, "caps"), field("Label", label), del];
   }
 
   const render = (force = false) => {

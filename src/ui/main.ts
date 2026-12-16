@@ -188,6 +188,7 @@ async function loadScene(first = false): Promise<void> {
     adding = false;
     findEl.value = "";
     found = [];
+    foundLinks = [];
   }
   scene = next;
   scene.images.sort((a, b) => a.z - b.z || a.id - b.id);
@@ -1271,6 +1272,9 @@ mountCoffee($("coffeebox"));
 const findEl = $<HTMLInputElement>("find");
 const findList = $("findlist");
 let found: { id: number; caption: string; description?: string }[] = [];
+let foundLinks: { id: number; from: number; to: number; label: string }[] = [];
+/** One row of the search list: Images first, then Links. */
+const hits = (): ({ kind: "image"; id: number } | { kind: "link"; id: number })[] => [...found.map((f) => ({ kind: "image" as const, id: f.id })), ...foundLinks.map((l) => ({ kind: "link" as const, id: l.id }))];
 let activeHit = 0;
 let findTimer = 0;
 let findTicket = 0;
@@ -1286,20 +1290,21 @@ function closeFind(): void {
 function paintFind(): void {
   findList.replaceChildren();
   if (!findEl.value.trim()) return closeFind();
-  if (found.length === 0) {
+  if (found.length === 0 && foundLinks.length === 0) {
     const li = document.createElement("li");
     li.className = "none";
-    li.textContent = "No Image has that in its Caption or Description.";
+    li.textContent = "Nothing has that ID, Caption, Description or Link label.";
     findList.append(li);
   }
   found.forEach((f, n) => {
     const li = document.createElement("li");
     li.className = n === activeHit ? "active" : "";
     const b = document.createElement("b");
-    b.textContent = f.caption || `Image ${f.id}`;
+    b.textContent = f.caption || `Image #${f.id}`;
     const sp = document.createElement("span");
-    const inDescription = !!f.description && !f.caption.toLowerCase().includes(findEl.value.trim().toLowerCase());
-    sp.textContent = inDescription ? "in Description" : byId.get(f.id)?.pictureId != null ? "picture" : "placeholder";
+    const q = findEl.value.trim().toLowerCase();
+    const inDescription = !!f.description && !f.caption.toLowerCase().includes(q) && !/^#?\s*\d+$/.test(q);
+    sp.textContent = `#${f.id} · ${inDescription ? "in Description" : byId.get(f.id)?.pictureId != null ? "picture" : "placeholder"}`;
     li.append(b, sp);
     li.addEventListener("mousedown", (ev) => {
       ev.preventDefault();
@@ -1307,7 +1312,37 @@ function paintFind(): void {
     });
     findList.append(li);
   });
+  const nameOf = (id: number) => byId.get(id)?.caption || `#${id}`;
+  foundLinks.forEach((l, n) => {
+    const li = document.createElement("li");
+    li.className = found.length + n === activeHit ? "active" : "";
+    const b = document.createElement("b");
+    b.textContent = l.label || `${nameOf(l.from)} → ${nameOf(l.to)}`;
+    const sp = document.createElement("span");
+    sp.textContent = `L${l.id} · Link`;
+    li.append(b, sp);
+    li.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      chooseLink(l.id);
+    });
+    findList.append(li);
+  });
   findList.classList.add("open");
+}
+/** Selects a Link and eases the camera to the two Images it joins. */
+function chooseLink(id: number): void {
+  closeFind();
+  findEl.blur();
+  const l = scene?.links.find((x) => x.id === id);
+  if (!scene || !l) return;
+  const ends = [shownAs(scene, byId, l.from), shownAs(scene, byId, l.to)].filter((i): i is SceneImage => !!i);
+  const b = boundsOf(ends);
+  selection = new Set();
+  selectedLink = id;
+  adding = false;
+  if (b) animateTo(fit(b, Math.max(200, width - (width > 800 ? 340 : 0)), height, 140, 1.4));
+  renderTools();
+  requestDraw();
 }
 function chooseHit(id: number): void {
   closeFind();
@@ -1336,12 +1371,14 @@ findEl.addEventListener("input", () => {
     const ticket = ++findTicket;
     if (!q) {
       found = [];
+      foundLinks = [];
       return paintFind();
     }
     try {
-      const r = await get<{ images: { id: number; caption: string; description?: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+      const r = await get<{ images: { id: number; caption: string; description?: string }[]; links?: { id: number; from: number; to: number; label: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`);
       if (ticket !== findTicket) return;
       found = r.images;
+      foundLinks = r.links ?? [];
       activeHit = 0;
       paintFind();
     } catch {
@@ -1353,15 +1390,17 @@ findEl.addEventListener("keydown", (e) => {
   e.stopPropagation();
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    if (found.length) activeHit = (activeHit + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+    const n = hits().length;
+    if (n) activeHit = (activeHit + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
     paintFind();
   } else if (e.key === "Enter") {
     e.preventDefault();
-    const hit = found[activeHit];
-    if (hit) chooseHit(hit.id);
+    const hit = hits()[activeHit];
+    if (hit) (hit.kind === "image" ? chooseHit : chooseLink)(hit.id);
   } else if (e.key === "Escape") {
     findEl.value = "";
     found = [];
+    foundLinks = [];
     closeFind();
     findEl.blur();
     canvas.focus();

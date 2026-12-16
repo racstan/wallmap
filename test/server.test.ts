@@ -149,6 +149,18 @@ describe("dashboard server", () => {
     expect(((await (await get("/api/search?q=first")).json()) as { images: unknown[] }).images).toHaveLength(1);
   });
 
+  it("finds Images and Links by ID, and Links by label", async () => {
+    const { get, post } = await serve();
+    expect((await post("/api/ops", { ops: [{ op: "add_image", caption: "Plato" }, { op: "add_image", caption: "Socrates" }, { op: "link", from: "Plato", to: "Socrates", label: "taught" }] })).status).toBe(200);
+    type Found = { images: { id: number }[]; links: { id: number; label: string }[] };
+    const find = async (q: string) => (await (await get(`/api/search?q=${encodeURIComponent(q)}`)).json()) as Found;
+    expect((await find("2")).images.map((i) => i.id)).toEqual([2]);
+    expect((await find("#1")).images.map((i) => i.id)).toEqual([1]);
+    for (const q of ["L1", "link 1", "Link #1"]) expect((await find(q)).links.map((l) => l.id), q).toEqual([1]);
+    expect((await find("taught")).links.map((l) => l.label)).toEqual(["taught"]);
+    expect((await find("L9")).links).toEqual([]);
+  });
+
   it("tells a page about changes made by another process (live updates)", async () => {
     const { origin, path } = await serve();
     const res = await fetch(`${origin}/api/events`);
