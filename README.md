@@ -61,4 +61,4 @@ The AI gets a few grouped tools (walls, images, links, stacks, batch, history). 
 
 ## Licence
 
-Free for personal, noncommercial use under PolyForm Noncommercial 1.0.0 (see [LICENSE.md](LICENSE.md)). Use by or for a business needs a commercial licence, priced by company size: see [Wallmap on the licence site](https://racstanlicense.pages.dev/products/wallmap/).
+Free for personal, noncommercial use under PolyForm Noncommercial 1.0.0 (see [LICENSE.md](LICENSE.md)). Use by or for a business needs a commercial licence, priced by company size: see [Wallmap pricing](https://wallmap.racstan.dev/#pricing).
