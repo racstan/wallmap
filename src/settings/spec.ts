@@ -90,6 +90,7 @@ export const PERSONAL: Specs = {
   movingImages: { group: "On the Wall", label: "Moving Images", hint: "Animated GIFs and WebP, and videos (always muted): loop forever, play once and stay on the last frame, or stay paused on the first frame. Separate from Animation; the Play button on an Image overrides this until the page reloads.", field: { type: "enum", choices: opts(["loop", "Loop"], ["once", "Play once"], ["paused", "Paused"]) }, default: "loop" },
   zoomOnOpen: { group: "Opening", label: "Zoom on open", hint: "Show the whole Wall, or return to where you last looked on it.", field: { type: "enum", choices: opts(["fit", "Whole Wall"], ["last", "Last view"]) }, default: "fit" },
   wallsFolder: { group: "Opening", label: "Walls folder", hint: "Where New Wall saves, and where Open looks. Empty means Documents\\Wallmap.", field: { type: "text" }, default: "" },
+  shareOnNetwork: { group: "Phone", label: "Share on the home network", hint: "Lets a phone on your home Wi-Fi open this Wallmap after you pair it with a one-time code. Off keeps Wallmap on this computer only. Paired phones are kept when you turn it off.", field: { type: "bool" }, default: false },
 };
 
 // ---- per-Wall settings

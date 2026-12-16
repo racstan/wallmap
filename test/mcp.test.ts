@@ -53,6 +53,9 @@ describe("wallmap mcp", () => {
     const refused = await call("settings", { action: "set", values: { theme: "dark" } });
     expect(refused.error).toBe(true);
     expect(refused.text).toMatch(/personal setting/);
+    const sharing = await call("settings", { action: "set", values: { shareOnNetwork: true } });
+    expect(sharing.error).toBe(true);
+    expect(sharing.text).toMatch(/personal setting/);
     expect((await call("history", { action: "list" })).text).toMatch(/mcp: Changed Wall settings/);
     await call("history", { action: "undo" });
     expect((await call("settings", { action: "get" })).text).toMatch(/drawLinks: true/);

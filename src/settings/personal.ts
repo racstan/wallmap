@@ -16,6 +16,7 @@ export interface PersonalSettings {
   movingImages: "loop" | "once" | "paused";
   zoomOnOpen: "fit" | "last";
   wallsFolder: string;
+  shareOnNetwork: boolean;
 }
 
 const file = (env?: NodeJS.ProcessEnv) => join(wallmapHome(env), "settings.json");
