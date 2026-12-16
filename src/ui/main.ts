@@ -101,6 +101,9 @@ function paint(): void {
   rememberView();
 }
 
+/** The resize arrow for a corner handle: diagonal one way for nw/se, the other for ne/sw. */
+const resizeCursor = (c: Corner): string => (c === "nw" || c === "se" ? "nwse-resize" : "nesw-resize");
+
 function resize(): void {
   const r = stage.getBoundingClientRect();
   dpr = window.devicePixelRatio || 1;
@@ -486,6 +489,7 @@ canvas.addEventListener("pointerdown", (e) => {
     const corner = hitCorner(single, wx, wy, reach);
     if (corner) {
       drag = { kind: "resize", id: single.id, corner, orig: { x: single.x, y: single.y, w: single.w, h: single.h }, free: e.shiftKey };
+      canvas.style.cursor = resizeCursor(corner);
       return;
     }
   }
@@ -546,8 +550,9 @@ canvas.addEventListener("pointermove", (e) => {
     const id = h?.id ?? null;
     const reach = 9 / camera.scale;
     const cand = (selection.size === 1 ? byId.get([...selection][0]!) : undefined) ?? h;
-    const onHandle = cand && (hitSide(cand, wx, wy, reach) || (selection.has(cand.id) && selection.size === 1 && hitCorner(cand, wx, wy, reach)));
-    canvas.style.cursor = spaceHeld ? "grab" : onHandle ? "crosshair" : id !== null || hitLinkAt(wx, wy) !== null ? "pointer" : "default";
+    const corner = cand && selection.has(cand.id) && selection.size === 1 ? hitCorner(cand, wx, wy, reach) : undefined;
+    const onSide = cand && hitSide(cand, wx, wy, reach);
+    canvas.style.cursor = spaceHeld ? "grab" : corner ? resizeCursor(corner) : onSide ? "crosshair" : id !== null || hitLinkAt(wx, wy) !== null ? "pointer" : "default";
     if (id !== hover) {
       hover = id;
       requestDraw();
