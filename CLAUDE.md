@@ -11,11 +11,11 @@ A local-first wall of Images: one TypeScript package giving the `wallmap` CLI, a
 - No AI features inside the app (ADR 0003).
 - UI look comes from [DESIGN.md](DESIGN.md).
 - Node 22.13+; SQLite is the built-in `node:sqlite`. Runtime dependencies: only `@modelcontextprotocol/sdk` and `zod`.
-- Desktop and mobile apps are not built yet; do not add them.
+- The desktop app is Electron in `apps/desktop/` around the same server and page (ADR 0004); the mobile app is not built yet.
 
 ## Where things are
 
-- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Wall, one spec table).
+- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Wall, one spec table), [desktop](docs/architecture/desktop.md) (Electron app, installers).
 - Decisions: [docs/adr/](docs/adr/). Research on similar apps: [docs/research/similar-apps.md](docs/research/similar-apps.md).
 
 ## Commands
