@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Wallmap</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/png" sizes="64x64" href="/brand/icon-64.png" />
+    <link rel="apple-touch-icon" href="/brand/icon-180.png" />
     <link rel="stylesheet" href="/fonts.css" />
     <style>
       :root {
@@ -18,6 +19,7 @@
       html, body { height: 100%; margin: 0; }
       body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 400 15px/1.45 Figtree, system-ui, sans-serif; overflow: hidden; }
       header { flex: none; height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; z-index: 50; }
+      #logo { flex: none; width: 30px; height: 30px; margin-right: -2px; }
       h1 { flex: none; max-width: 45vw; margin: 0; font: 600 24px/1.15 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #counts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .spacer { flex: 1; }
@@ -150,6 +152,8 @@
       #home.open { display: block; }
       #home .hpage { width: min(760px, 100%); margin: 0 auto; padding: 40px 24px 64px; }
       #home .htop { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+      #home .hlogo { display: flex; align-items: center; gap: 14px; }
+      #home .hlogo img { width: 56px; height: 56px; flex: none; }
       #home .hbrand { margin: 0; max-width: none; font: 600 44px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing: -0.01em; }
       #home .hsub { margin: 4px 0 0; color: var(--muted); }
       #home .hbtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
@@ -218,6 +222,7 @@
   </head>
   <body>
     <header>
+      <img id="logo" src="/brand/logo.png" width="30" height="30" alt="" />
       <h1 id="name">Wallmap</h1>
       <span id="counts" class="wallonly"></span>
       <span class="spacer"></span>

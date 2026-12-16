@@ -62,7 +62,12 @@ export async function openHome(root: HTMLElement, ctx: HomeContext): Promise<voi
 
   const top = el("div", "", "htop");
   const brand = el("div");
-  brand.append(el("h1", "Wallmap", "hbrand"), el("p", "Walls of Images, kept on this computer.", "hsub"));
+  const mark = document.createElement("img");
+  mark.src = "/brand/logo.png";
+  mark.alt = "";
+  const title = el("div", "", "hlogo");
+  title.append(mark, el("h1", "Wallmap", "hbrand"));
+  brand.append(title, el("p", "Walls of Images, kept on this computer.", "hsub"));
   const topButtons = el("div", "", "hbtns");
   if (ctx.back) {
     const back = el("button", `Back to ${data.currentName || "your Wall"}`, "btn");

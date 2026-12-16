@@ -32,6 +32,7 @@ await esbuild.build({
 });
 copyFileSync("src/ui/index.html", "dist/ui/index.html");
 copyFileSync("src/ui/fonts.css", "dist/ui/fonts.css");
+cpSync("src/ui/brand", "dist/ui/brand", { recursive: true }); // the logo and tab icons
 const fonts = [
   ["cormorant-garamond", ["500-normal", "600-normal", "600-italic"]],
   ["figtree", ["400-normal", "500-normal", "600-normal"]],
