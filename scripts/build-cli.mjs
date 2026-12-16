@@ -21,7 +21,7 @@ await esbuild.build({
 rmSync("dist/ui", { recursive: true, force: true });
 mkdirSync("dist/ui/fonts", { recursive: true });
 await esbuild.build({
-  entryPoints: { app: "src/ui/main.ts" },
+  entryPoints: { app: "src/ui/main.ts", sw: "src/ui/sw.ts" },
   outdir: "dist/ui",
   bundle: true,
   format: "esm",
@@ -32,6 +32,7 @@ await esbuild.build({
 });
 copyFileSync("src/ui/index.html", "dist/ui/index.html");
 copyFileSync("src/ui/fonts.css", "dist/ui/fonts.css");
+copyFileSync("src/ui/manifest.webmanifest", "dist/ui/manifest.webmanifest");
 cpSync("src/ui/brand", "dist/ui/brand", { recursive: true }); // the logo and tab icons
 const fonts = [
   ["cormorant-garamond", ["500-normal", "600-normal", "600-italic"]],

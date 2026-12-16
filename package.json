@@ -21,7 +21,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-cli.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p src/ui/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc -p src/ui/tsconfig.json && tsc -p src/ui/tsconfig.sw.json",
     "start": "node dist/cli.js"
   },
   "devDependencies": {

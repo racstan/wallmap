@@ -7,10 +7,13 @@ import { draw, type View } from "./draw.js";
 import { CAPTION_STRIP, boundsOf, centre, distanceToSegment, edgePoint, hiddenImages, hitCorner, hitImage, hitSide, overlaps, resizeBox, shownAs, type Box, type Corner, type SceneData, type SceneImage } from "./geometry.js";
 import { openHome } from "./home.js";
 import { openManage, stopWallmap } from "./manage.js";
+import { mountMoreMenu } from "./moreMenu.js";
 import { createClips } from "./moving.js";
 import { createPanel, type Op } from "./panel.js";
+import { showPair } from "./pair.js";
 import { motionOn, newImageSize, prefs, remember, type WallPrefs, type PersonalPrefs } from "./prefs.js";
-import { openSheet, type SettingsPayload, type Value } from "./settings.js";
+import { chooseTab, currentTab, openSheet, type SettingsPayload, type Value } from "./settings.js";
+import { mountSheet } from "./sheet.js";
 import { colourBlindSafe, DARK, LIGHT, resolveTheme, type Palette, type ThemeChoice } from "./theme.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -515,6 +518,31 @@ let drag: Drag | null = null;
 const pointers = new Map<number, { x: number; y: number }>();
 let pinch: { dist: number; mx: number; my: number } | null = null;
 
+/** How far (screen px) from a resize corner or Link handle still counts as on it: a finger needs 28 px of touch area. */
+const reachFor = (e: PointerEvent): number => (e.pointerType === "touch" || e.pointerType === "pen" ? 14 : 9);
+
+/** Ends a drag without saving it: Images go back where they were, a half-made Link and a marquee disappear. */
+function cancelDrag(): void {
+  const d = drag;
+  drag = null;
+  marquee = null;
+  linkDrag = null;
+  if (d?.kind === "move") {
+    for (const [id, o] of d.orig) {
+      const i = byId.get(id);
+      if (i) [i.x, i.y] = o;
+    }
+    selection = new Set([...d.before].filter((id) => byId.has(id)));
+    renderTools();
+  } else if (d?.kind === "resize") {
+    Object.assign(byId.get(d.id) ?? {}, d.orig);
+  } else if (d?.kind === "press") {
+    selection = new Set([...d.before].filter((id) => byId.has(id)));
+    renderTools();
+  }
+  requestDraw();
+}
+
 canvas.addEventListener("pointerdown", (e) => {
   closeEditor(true);
   canvas.focus();
@@ -522,12 +550,14 @@ canvas.addEventListener("pointerdown", (e) => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (!scene) return;
   if (pointers.size === 2) {
+    // a second finger turns whatever the first one began (moving or resizing an Image, a Link, a marquee) into a pinch and
+    // two-finger pan: put the Image back and drop the half-made Link, so nothing is saved
+    cancelDrag();
     const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
     pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
-    drag = null;
-    marquee = null;
     return;
   }
+  if (pointers.size > 2) return;
   const [wx, wy] = worldOf(e);
   lastPointerWorld = [wx, wy];
   if (e.button === 1 || (e.button === 0 && spaceHeld)) {
@@ -536,7 +566,7 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   if (e.button !== 0) return;
-  const reach = 9 / camera.scale;
+  const reach = reachFor(e) / camera.scale;
   const single = selection.size === 1 ? byId.get([...selection][0]!) : undefined;
   if (single) {
     const corner = hitCorner(single, wx, wy, reach);
@@ -601,7 +631,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (!drag) {
     const h = hitAt(wx, wy);
     const id = h?.id ?? null;
-    const reach = 9 / camera.scale;
+    const reach = reachFor(e) / camera.scale;
     const cand = (selection.size === 1 ? byId.get([...selection][0]!) : undefined) ?? h;
     const corner = cand && selection.has(cand.id) && selection.size === 1 ? hitCorner(cand, wx, wy, reach) : undefined;
     const onSide = cand && hitSide(cand, wx, wy, reach);
@@ -1088,6 +1118,17 @@ function revealPanel(): void {
   }
   lastSelKey = key;
 }
+// phone width: the panel is a bottom sheet (peek or full; drag down to close), and the header folds into a menu
+const sheetMode = matchMedia("(max-width: 600px)");
+mountSheet(panelEl, {
+  isSheet: () => sheetMode.matches,
+  collapse: () => {
+    panelCollapsed = true;
+    remember.set("wallmap-panel", "collapsed");
+    syncPanel();
+  },
+});
+mountMoreMenu();
 const baseRender = panel.render;
 panel.render = (force?: boolean) => {
   revealPanel();
@@ -1455,6 +1496,10 @@ function listen(): void {
     void loadScene();
   });
   source.addEventListener("settings", () => void loadSettings());
+  // a phone paired, was removed, or a code was made or used: the Phone tab follows
+  source.addEventListener("devices", () => {
+    if (settingsEl.classList.contains("open") && currentTab() === "phone") settingsSheet?.refresh();
+  });
   source.onerror = () => {
     live.classList.remove("on");
     $("livetext").textContent = "offline";
@@ -1462,7 +1507,33 @@ function listen(): void {
   };
 }
 
+/** `#settings=phone` (the desktop app's "Pair a Phone…" menu item) opens Settings on that tab. True when it did. */
+function openSettingsFromHash(): boolean {
+  const tabName = location.hash.match(/^#settings=(\w+)$/)?.[1];
+  if (!tabName) return false;
+  history.replaceState(null, "", location.pathname);
+  if (tabName === "phone" || tabName === "you" || tabName === "wall") chooseTab(tabName);
+  if (settingsEl.classList.contains("open")) settingsSheet?.refresh();
+  else openSettings();
+  return true;
+}
+window.addEventListener("hashchange", () => void openSettingsFromHash());
+
+/** The service worker keeps only the app shell; it needs a secure context, so it stays off at http://<LAN address>. */
+function registerServiceWorker(): void {
+  if (isSecureContext && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
+
 async function start(): Promise<void> {
+  // the page itself must not zoom (iOS Safari ignores user-scalable=no)
+  document.addEventListener("gesturestart", (e) => e.preventDefault());
+  // a phone opening /pair, or one whose cookie is gone, sees only the pair view
+  if (location.pathname === "/pair") {
+    showPair($("pairview"));
+    registerServiceWorker();
+    return;
+  }
+  registerServiceWorker();
   // the remembered theme avoids a flash before the settings arrive
   const early = remember.get("wallmap-theme", "auto");
   if (early === "light" || early === "dark" || early === "auto") prefs.personal.theme = early;
@@ -1472,8 +1543,11 @@ async function start(): Promise<void> {
   await loadSettings();
   if (location.hash === "#home") await showHome();
   else await loadScene(true);
-  const sheet = remember.get("wallmap-sheet", "none");
-  if (sheet === "settings") openSettings();
-  else if (sheet === "history" && scene) openHistory();
+  const wanted = remember.get("wallmap-sheet", "none");
+  // #settings=phone (the desktop app's "Pair a Phone…" menu item) opens Settings on the Phone tab
+  if (openSettingsFromHash()) {
+    // opened by the address
+  } else if (wanted === "settings") openSettings();
+  else if (wanted === "history" && scene) openHistory();
 }
 void start();

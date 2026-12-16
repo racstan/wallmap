@@ -6,6 +6,9 @@ import { visibleRect } from "./camera.js";
 import { CAPTION_STRIP, CORNERS, SIDES, cornerPoint, edgePoint, centre, hiddenImages, overlaps, shownAs, sidePoint, type Box, type SceneData, type SceneImage } from "./geometry.js";
 import { CB_TILES, type Palette } from "./theme.js";
 
+/** Screen size of a resize handle: bigger where the main pointer is a finger. */
+const HANDLE = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 14 : 9;
+
 /** The settings that change what is drawn (personal ones and the Wall's own). */
 export interface DrawOptions {
   showCaptions: "always" | "hover" | "never";
@@ -108,7 +111,7 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
     for (const s of SIDES) {
       const [hx, hy] = sidePoint(handled, s);
       ctx.beginPath();
-      ctx.arc(hx, hy, 5 * px, 0, Math.PI * 2);
+      ctx.arc(hx, hy, (HANDLE > 9 ? 8 : 5) * px, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -120,7 +123,7 @@ export function draw(ctx: CanvasRenderingContext2D, v: View): void {
     for (const corner of CORNERS) {
       const [hx, hy] = cornerPoint(single, corner);
       ctx.beginPath();
-      ctx.rect(hx - 4.5 * px, hy - 4.5 * px, 9 * px, 9 * px);
+      ctx.rect(hx - (HANDLE / 2) * px, hy - (HANDLE / 2) * px, HANDLE * px, HANDLE * px);
       ctx.fill();
       ctx.stroke();
     }

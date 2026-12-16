@@ -2,16 +2,20 @@
 let token = "";
 
 async function readError(res: Response): Promise<Error> {
+  let message = `The server answered ${res.status}.`;
   try {
-    return new Error(((await res.json()) as { error?: string }).error ?? `The server answered ${res.status}.`);
+    message = ((await res.json()) as { error?: string }).error ?? message;
   } catch {
-    return new Error(`The server answered ${res.status}.`);
+    // keep the plain message
   }
+  // On the network listener a device with no valid cookie (a home-screen app of iOS has its own) goes to the pair view.
+  if (res.status === 401 && message === "This device is not paired." && location.pathname !== "/pair") location.replace("/pair");
+  return Object.assign(new Error(message), { status: res.status });
 }
 
 export async function get<T>(route: string): Promise<T> {
   const res = await fetch(route, { cache: "no-store" });
-  if (!res.ok) throw Object.assign(await readError(res), { status: res.status });
+  if (!res.ok) throw await readError(res);
   return (await res.json()) as T;
 }
 

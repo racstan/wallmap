@@ -240,6 +240,15 @@ function registerIpc(): void {
   ipcMain.handle("wallmap:choose-wall-file", (event) => (trusted(event) ? askWallFile() : null));
 }
 
+/** File → Pair a Phone…: shows the window and opens its Settings sheet on the Phone tab (the page reads the hash). */
+function menuPairPhone(): void {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  void win.webContents.executeJavaScript('location.hash = "#settings=phone"').catch(() => undefined);
+}
+
 async function rebuildMenu(): Promise<void> {
   const home = await homeInfo();
   const recent: MenuItemConstructorOptions[] = (home?.recent ?? [])
@@ -262,6 +271,8 @@ async function rebuildMenu(): Promise<void> {
           click: () =>
             void api?.post("/api/home/close").then(() => rebuildMenu(), () => undefined),
         },
+        { type: "separator" },
+        { label: "Pair a Phone…", click: () => menuPairPhone() },
         { type: "separator" },
         mac ? { role: "close" } : { role: "quit" },
       ],

@@ -2,6 +2,7 @@
 // the Wall file, each change undoable). Built from the same table the CLI uses (src/settings/spec.ts, sent
 // by /api/settings), so each setting has a label, a one-line hint and a control. A change is saved at once
 // and the view behind the sheet follows.
+import { leavePhoneTab, onThisComputer, renderPhoneTab } from "./phoneTab.js";
 import { remember } from "./prefs.js";
 
 export type Value = string | boolean;
@@ -37,10 +38,26 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
   return e;
 };
 
-let tab: "you" | "wall" = remember.get("wallmap-settings-tab", "you") === "wall" ? "wall" : "you";
+type Tab = "you" | "wall" | "phone";
+const savedTab = remember.get("wallmap-settings-tab", "you");
+let tab: Tab = savedTab === "wall" ? "wall" : savedTab === "phone" && onThisComputer() ? "phone" : "you";
+
+/** Chooses the tab the sheet shows next (the desktop app's "Pair a Phone…" menu item asks for "phone"). */
+export function chooseTab(id: Tab): void {
+  if (id === "phone" && !onThisComputer()) return;
+  tab = id;
+  remember.set("wallmap-settings-tab", id);
+}
+
+/** The tab now showing. */
+export const currentTab = (): Tab => tab;
+
+/** The setting that lives on the Phone tab rather than "You". */
+const PHONE_KEY = "shareOnNetwork";
 
 export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => void): { refresh: () => void; close: () => void } {
   const close = () => {
+    leavePhoneTab();
     root.classList.remove("open");
     onClose();
   };
@@ -115,6 +132,7 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
 
   const render = () => {
     const cfg = hooks.get();
+    leavePhoneTab();
     root.replaceChildren();
     if (!cfg) {
       root.append(el("p", "Settings are not available yet."));
@@ -128,7 +146,10 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
     head.append(x);
     const tabs = el("div", "", "tabs");
     tabs.setAttribute("role", "tablist");
-    for (const [id, text] of [["you", "You"], ["wall", "This Wall"]] as const) {
+    const tabList: [Tab, string][] = [["you", "You"], ["wall", "This Wall"]];
+    if (onThisComputer() && cfg.personalSpec[PHONE_KEY]) tabList.push(["phone", "Phone"]);
+    if (!tabList.some(([id]) => id === tab)) tab = "you";
+    for (const [id, text] of tabList) {
       const t = el("button", text, "tabbtn");
       t.type = "button";
       t.setAttribute("role", "tab");
@@ -143,13 +164,20 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
     }
     const body = el("div", "", "sbody");
     const foot = el("div", "", "sfoot");
-    if (tab === "wall" && !cfg.wall) {
+    if (tab === "phone") {
+      const spec = cfg.personalSpec[PHONE_KEY]!;
+      const note = el("div", "", "snote");
+      const sw = control(spec, cfg.personal[PHONE_KEY] ?? spec.default, (v) => hooks.savePersonal(PHONE_KEY, v), note);
+      renderPhoneTab(body, sw, spec.hint);
+      body.append(note);
+    } else if (tab === "wall" && !cfg.wall) {
       body.append(el("p", "Open a Wall to see its settings.", "stabnote"));
     } else {
       const specs = tab === "you" ? cfg.personalSpec : cfg.wallSpec;
       body.append(el("p", tab === "you" ? "Kept for you on this computer, for every Wall." : "Kept in this Wall's file, and shared with anyone who opens it. Each change can be undone.", "stabnote"));
       let group = "";
       for (const [key, spec] of Object.entries(specs)) {
+        if (tab === "you" && key === PHONE_KEY) continue;
         if (spec.group !== group) {
           group = spec.group;
           body.append(el("h3", group));
@@ -163,6 +191,8 @@ export function openSheet(root: HTMLElement, hooks: SheetHooks, onClose: () => v
         row.append(top, el("div", spec.hint, "shint"), note);
         body.append(row);
       }
+    }
+    if (tab !== "phone" && !(tab === "wall" && !cfg.wall)) {
       const reset = el("button", "Reset to defaults", "btn");
       reset.type = "button";
       reset.addEventListener("click", async () => {

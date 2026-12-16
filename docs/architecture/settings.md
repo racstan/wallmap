@@ -42,4 +42,4 @@ Stored in the Wall file as `meta` rows (`name`, and `s_<key>` holding JSON for t
 - CLI: `wallmap settings [get <key> | set <key> <value> | reset] [--personal | --this-wall]`. A key found only in one table needs no flag; `reset` needs one.
 - MCP: the `settings` tool (get, set, reset) and the `wall_settings` / `wall_settings_reset` ops: this Wall only.
 
-- `shareOnNetwork` (personal, group Phone, default off): "Share on the home network". Opens the server's network listener for paired phones (see [server](server.md)). Like every personal setting, MCP refuses it, so an AI cannot open Wallmap to the network.
+- `shareOnNetwork` (personal, group Phone, default off): "Share on the home network". Shown on the Settings sheet's **Phone** tab (not "You"). Opens the server's network listener for paired phones (see [server](server.md)). Like every personal setting, MCP refuses it, so an AI cannot open Wallmap to the network.
