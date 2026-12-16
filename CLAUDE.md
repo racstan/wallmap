@@ -11,11 +11,11 @@ A local-first wall of Images: one TypeScript package giving the `wallmap` CLI, a
 - No AI features inside the app (ADR 0003).
 - UI look comes from [DESIGN.md](DESIGN.md).
 - Node 22.13+; SQLite is the built-in `node:sqlite`. Runtime dependencies: only `@modelcontextprotocol/sdk` and `zod`.
-- The desktop app is Electron in `apps/desktop/` around the same server and page (ADR 0004); the mobile app is not built yet.
+- The desktop app is Electron in `apps/desktop/` around the same server and page (ADR 0004); the phone is a companion (ADR 0005): the same page over home Wi-Fi after pairing, nothing stored on the phone.
 
 ## Where things are
 
-- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Wall, one spec table), [desktop](docs/architecture/desktop.md) (Electron app, installers).
+- How each part works: [store](docs/architecture/store.md), [cli](docs/architecture/cli.md), [mcp](docs/architecture/mcp.md) (tool list), [server](docs/architecture/server.md) (dashboard on 127.0.0.1:27896), [ui](docs/architecture/ui.md), [settings](docs/architecture/settings.md) (personal and per-Wall, one spec table), [desktop](docs/architecture/desktop.md) (Electron app, installers), [mobile](docs/architecture/mobile.md) (phone companion: sharing on the home network, port 28912, pairing).
 - Decisions: [docs/adr/](docs/adr/). Research on similar apps: [docs/research/similar-apps.md](docs/research/similar-apps.md).
 
 ## Commands
