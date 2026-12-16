@@ -502,8 +502,8 @@ function moveSet(): number[] {
 
 type Drag =
   | { kind: "pan"; moved: boolean; sx: number; sy: number }
-  | { kind: "press"; id: number; sx: number; sy: number; shift: boolean; wasSelected: boolean }
-  | { kind: "move"; ids: number[]; orig: Map<number, [number, number]>; wx: number; wy: number; moved: boolean }
+  | { kind: "press"; id: number; sx: number; sy: number; shift: boolean; wasSelected: boolean; before: Set<number> }
+  | { kind: "move"; ids: number[]; orig: Map<number, [number, number]>; wx: number; wy: number; moved: boolean; before: Set<number> }
   | { kind: "resize"; id: number; corner: Corner; orig: Box; free: boolean }
   | { kind: "link"; from: number }
   | { kind: "marquee"; wx: number; wy: number };
@@ -552,10 +552,10 @@ canvas.addEventListener("pointerdown", (e) => {
   const hit = hitAt(wx, wy);
   if (hit) {
     selectedLink = null;
-    drag = { kind: "press", id: hit.id, sx: e.clientX, sy: e.clientY, shift: e.shiftKey || e.ctrlKey || e.metaKey, wasSelected: selection.has(hit.id) };
+    drag = { kind: "press", id: hit.id, sx: e.clientX, sy: e.clientY, shift: e.shiftKey || e.ctrlKey || e.metaKey, wasSelected: selection.has(hit.id), before: new Set(selection) };
     if (!selection.has(hit.id) && !(e.shiftKey || e.ctrlKey || e.metaKey)) selection = new Set([hit.id]);
     else if (!selection.has(hit.id)) selection.add(hit.id);
-    renderTools();
+    // the panel and toolbar wait for the release: a click opens them, a drag does not
     requestDraw();
     return;
   }
@@ -621,7 +621,7 @@ canvas.addEventListener("pointermove", (e) => {
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       const ids = moveSet();
       const [sx, sy] = worldOf({ clientX: drag.sx, clientY: drag.sy });
-      drag = { kind: "move", ids, orig: new Map(ids.map((id) => [id, [byId.get(id)!.x, byId.get(id)!.y]])), wx: sx, wy: sy, moved: false };
+      drag = { kind: "move", ids, orig: new Map(ids.map((id) => [id, [byId.get(id)!.x, byId.get(id)!.y]])), wx: sx, wy: sy, moved: false, before: drag.before };
       applyMove(drag, wx, wy);
       break;
     }
@@ -687,6 +687,10 @@ function endPointer(e: PointerEvent): void {
         const dy = Math.round((i.y - a[1]) * 10) / 10;
         void send([{ op: "move", images: [...selection], dx, dy }]);
       }
+      // dragging moves an Image without selecting it: what was selected before stays selected
+      selection = new Set([...d.before].filter((id) => byId.has(id)));
+      renderTools();
+      requestDraw();
       break;
     case "resize": {
       const i = byId.get(d.id)!;
