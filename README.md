@@ -57,4 +57,8 @@ The AI gets a few grouped tools (walls, images, links, stacks, batch, history). 
 
 ## More
 
-[GLOSSARY.md](GLOSSARY.md) names the terms; [docs/adr/](docs/adr/) records the decisions; [docs/architecture/](docs/architecture/) explains each part. Licence: PolyForm Noncommercial 1.0.0 (see [LICENSE.md](LICENSE.md)).
+[GLOSSARY.md](GLOSSARY.md) names the terms; [docs/adr/](docs/adr/) records the decisions; [docs/architecture/](docs/architecture/) explains each part.
+
+## Licence
+
+Free for personal, noncommercial use under PolyForm Noncommercial 1.0.0 (see [LICENSE.md](LICENSE.md)). Use by or for a business needs a commercial licence, priced by company size: see [Wallmap on the licence site](https://racstanlicense.pages.dev/products/wallmap/).
