@@ -1,6 +1,6 @@
 Required Notice: Wallmap, Copyright Rachit Asthana (https://github.com/racstan)
 
-Required Notice: Any use other than noncommercial use, including use by or for a business and selling, hosting or building a product on this software, needs a separate commercial license from the author: https://racstanlicense.pages.dev/products/wallmap/
+Required Notice: Any use other than noncommercial use, including use by or for a business and selling, hosting or building a product on this software, needs a separate commercial license from the author: https://wallmap.racstan.dev/#pricing
 
 # PolyForm Noncommercial License 1.0.0
 
