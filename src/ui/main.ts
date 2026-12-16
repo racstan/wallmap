@@ -783,17 +783,19 @@ function renderTools(): void {
   const stacks = new Set(sel.map((i) => i.stackId).filter((s): s is number => s !== null));
   const stack = stacks.size === 1 ? scene.stacks.find((s) => s.id === [...stacks][0]) : undefined;
   const btn = (act: string, label: string, enabled = true, title = "") => `<button class="btn" type="button" data-act="${act}" ${enabled ? "" : "disabled"} title="${title}">${label}</button>`;
-  const parts: string[] = [btn("undo", "Undo", scene.canUndo, "Ctrl+Z"), btn("redo", "Redo", scene.canRedo, "Ctrl+Shift+Z")];
+  ($("undobtn") as HTMLButtonElement).disabled = !scene.canUndo;
+  ($("redobtn") as HTMLButtonElement).disabled = !scene.canRedo;
+  const parts: string[] = [];
   if (sel.length > 0) {
-    parts.push('<span class="sep"></span>', btn("front", "To front", true, "]"), btn("back", "To back", true, "["));
+    parts.push(btn("front", "To front", true, "]"), btn("back", "To back", true, "["));
     if (sel.length >= 2 && stacks.size === 0) parts.push(btn("stack", "Make Stack", true, "Ctrl+G"));
     if (stack) parts.push(btn(stack.fanned ? "gather" : "fan", stack.fanned ? "Gather" : "Fan out"), btn("unstack", "Take out of Stack"));
     parts.push(btn("delete", "Delete", true, "Delete"));
   } else if (selectedLink !== null) {
-    parts.push('<span class="sep"></span>', btn("label", "Label"), btn("deletelink", "Delete Link", true, "Delete"));
+    parts.push(btn("label", "Label"), btn("deletelink", "Delete Link", true, "Delete"));
   }
   tools.innerHTML = parts.join("");
-  tools.hidden = false;
+  tools.hidden = parts.length === 0;
   panel.render();
   syncPanel();
 }
@@ -1169,6 +1171,16 @@ $("settingsbtn").addEventListener("click", toggleSettings);
 $("managebtn").addEventListener("click", () => (manageEl.classList.contains("open") ? (manageEl.classList.remove("open"), remember.set("wallmap-sheet", "none")) : openHistory()));
 $("wallsbtn").addEventListener("click", () => void showHome());
 $("fit").addEventListener("click", () => void runAction("fit"));
+$("undobtn").addEventListener("click", () => void runAction("undo"));
+$("redobtn").addEventListener("click", () => void runAction("redo"));
+
+// The tip in the corner stays hidden once closed (remembered in this browser).
+const HINT_CLOSED = "wallmap.hintClosed";
+if (remember.get(HINT_CLOSED, "0") === "1") $("hint").hidden = true;
+$("hintclose").addEventListener("click", () => {
+  remember.set(HINT_CLOSED, "1");
+  $("hint").hidden = true;
+});
 $("theme").addEventListener("click", () => {
   const next = prefs.personal.theme === "auto" ? "light" : prefs.personal.theme === "light" ? "dark" : "auto";
   prefs.personal.theme = next;

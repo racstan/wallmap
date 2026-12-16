@@ -45,10 +45,14 @@
       canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
       #tools { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.10); transition: left 260ms var(--ease), max-width 260ms var(--ease); z-index: 3; }
       #stage.panel-open #tools { left: calc((100% - var(--pw)) / 2); max-width: calc(100% - var(--pw) - 24px); }
+      #tools[hidden] { display: none; }
       #tools .btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
       #tools .sep { width: 1px; background: var(--border); margin: 2px 2px; }
       #hud { position: absolute; left: 12px; bottom: 10px; padding: 3px 10px; border-radius: 10px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; z-index: 2; }
-      #hint { position: absolute; left: 12px; bottom: 44px; max-width: 260px; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
+      #hint { position: absolute; left: 12px; bottom: 44px; max-width: 280px; padding-right: 22px; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
+      #hint[hidden] { display: none !important; }
+      #hintclose { position: absolute; top: -3px; right: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; pointer-events: auto; }
+      #hintclose:hover { color: var(--text, inherit); background: var(--border); }
       @media (max-width: 1100px) { #hint { display: none; } }
       #editor { position: absolute; display: none; z-index: 5; margin: 0; padding: 2px 8px; height: 36px; border-radius: 10px; border: 1.5px solid var(--ring); background: var(--surface); color: var(--text); font: 600 18px "Cormorant Garamond", Georgia, serif; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.18); }
       #toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 6; max-width: min(520px, 90%); padding: 8px 14px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; display: none; }
@@ -206,6 +210,8 @@
       <div id="findbox" class="wallonly"><input id="find" type="search" placeholder="Search  /" aria-label="Search Images by Caption" autocomplete="off" /><ul id="findlist" role="listbox"></ul></div>
       <span id="live" class="wallonly"><i></i><span id="livetext">connecting</span></span>
       <button class="btn primary wallonly" id="addbtn" title="Add an Image to this Wall">+ Add Image</button>
+      <button class="btn icon wallonly" id="undobtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button class="btn icon wallonly" id="redobtn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
       <button class="btn wallonly" id="fit" title="Show the whole Wall (F)">Fit</button>
       <button class="btn" id="wallsbtn" title="Your Walls: switch, make a new one, or import">Walls</button>
       <button class="btn wallonly" id="managebtn" title="History: recent Changes, Undo and Redo, and stopping Wallmap">History</button>
@@ -220,7 +226,7 @@
     <div id="stage">
       <canvas id="view" tabindex="0" role="img" aria-label="The Wall. Drag to pan, scroll to zoom."></canvas>
       <div id="tools" hidden></div>
-      <div id="hint">Drag to pan, wheel to zoom. Shift-drag selects. Double-click to add or edit a Caption. Drag from an Image's edge dot to another Image to draw a Link.</div>
+      <div id="hint">Drag to pan, wheel to zoom. Shift-drag selects. Double-click to add or edit a Caption. Drag from an Image's edge dot to another Image to draw a Link.<button id="hintclose" type="button" aria-label="Hide this tip" title="Hide this tip">×</button></div>
       <div id="hud"></div>
       <input id="editor" type="text" autocomplete="off" />
       <div id="toast" role="status"></div>
