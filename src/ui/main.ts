@@ -1245,7 +1245,8 @@ async function arrangeImages(pattern: string): Promise<void> {
   const shown = ids.length ? new Set(scene.images.filter((i) => selection.has(i.id) || (i.stackId !== null && stacks.has(i.stackId))).map((i) => i.id)) : null;
   const hidden = hiddenImages(scene);
   const b = boundsOf(scene.images.filter((i) => (shown ? shown.has(i.id) : true) && !hidden.has(i.id)));
-  if (b) animateTo(fit(b, width, height, 90, 1.2));
+  const room = ids.length && !panelCollapsed ? panelEl.offsetWidth : 0; // a selection keeps the side panel open on the right
+  if (b) animateTo(fit(b, Math.max(200, width - room), height, 90, 1.2));
 }
 $("undobtn").addEventListener("click", () => void runAction("undo"));
 $("redobtn").addEventListener("click", () => void runAction("redo"));

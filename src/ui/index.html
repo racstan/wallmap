@@ -31,6 +31,7 @@
       .btn.icon { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
       .btn.small { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
       .btn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      .btn.on:hover:not(:disabled) { background: var(--primary); opacity: 0.9; }
       .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong)); }
       #live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
       #live i { width: 7px; height: 7px; border-radius: 50%; background: var(--anonymous); display: inline-block; }
@@ -83,7 +84,6 @@
 
       /* arrange: a button with a small menu of patterns */
       .arrange-wrap { position: relative; flex: none; display: inline-flex; }
-      #arrangebtn.on { background: var(--surface-2); }
       .arrange-pop { position: absolute; top: 44px; right: 0; z-index: 60; width: 168px; padding: 6px; display: flex; flex-direction: column; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 8px 28px rgba(0,0,0,0.16); }
       .arrange-pop[hidden] { display: none; }
       .arrange-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 500 13px Figtree, system-ui, sans-serif; cursor: pointer; text-align: left; }
