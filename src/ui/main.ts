@@ -264,7 +264,8 @@ async function showHome(): Promise<void> {
   selectedLink = null;
   panel.render(true);
   syncPanel();
-  const haveWall = await get<{ current: string }>("/api/home").then((h) => !!h.current).catch(() => false);
+  homeCurrent = await get<{ current: string }>("/api/home").then((h) => h.current).catch(() => "");
+  const haveWall = !!homeCurrent;
   await openHome(homeEl, {
     switched: () => {
       history.replaceState(null, "", location.pathname);
@@ -1428,6 +1429,9 @@ findEl.addEventListener("blur", () => window.setTimeout(closeFind, 120));
 
 // ---- live updates and start
 
+/** The Wall the server had open when the home page was last shown ("" for none). */
+let homeCurrent = "";
+
 function listen(): void {
   const live = $("live");
   const source = new EventSource("/api/events");
@@ -1437,7 +1441,16 @@ function listen(): void {
     live.title = "Live: changes from the CLI or an AI show up here at once";
   });
   source.addEventListener("change", () => {
-    if (document.body.classList.contains("home")) return;
+    if (document.body.classList.contains("home")) {
+      // Another program (the desktop app's menu, the CLI) opened or made a Wall while the home page was showing: follow it.
+      void get<{ current: string }>("/api/home").then((h) => {
+        if (h.current !== homeCurrent && document.body.classList.contains("home")) {
+          history.replaceState(null, "", location.pathname);
+          void loadScene(true);
+        }
+      }, () => undefined);
+      return;
+    }
     if (drag) return;
     void loadScene();
   });

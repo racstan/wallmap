@@ -197,6 +197,16 @@ describe("dashboard server", () => {
     expect((await post("/api/home/new", { name: " " })).status).toBe(400);
   });
 
+  it("makes a Wall at a chosen path, refusing a bad name or an existing file", async () => {
+    const { get, post, dir } = await serve(false);
+    const chosen = join(dir, "elsewhere", "Picked.wallmap");
+    const made = (await (await post("/api/home/new", { name: "Picked", path: chosen })).json()) as { path: string };
+    expect(made.path).toBe(chosen);
+    expect(((await (await get("/api/wall")).json()) as { name: string }).name).toBe("Picked");
+    expect((await post("/api/home/new", { name: "Picked", path: chosen })).status).toBe(409);
+    expect((await post("/api/home/new", { name: "Bad", path: join(dir, "bad.txt") })).status).toBe(400);
+  });
+
   it("says plainly when the port is taken", async () => {
     const a = await serve();
     await expect(startServer({ port: a.server.port, env: { WALLMAP_HOME: join(a.dir, "h2") }, uiDir: a.dir })).rejects.toThrow(/already in use/);

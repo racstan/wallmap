@@ -279,9 +279,12 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         if (route === "/api/home/new") {
           const body = await guarded(req, res);
           if (!body) return;
-          const { name } = JSON.parse(body.toString("utf8") || "{}") as { name?: string };
+          const { name, path: chosen } = JSON.parse(body.toString("utf8") || "{}") as { name?: string; path?: string };
           if (!name?.trim()) return json(res, 400, { error: "A Wall needs a name." });
-          const path = wallPathFor(name.trim().replace(/[\\/:*?"<>|]/g, "-"), env);
+          // The desktop app's save dialog gives a full path; otherwise the name picks a file in the Walls folder.
+          if (chosen !== undefined && (typeof chosen !== "string" || !chosen.toLowerCase().endsWith(".wallmap"))) return json(res, 400, { error: "A Wall file's name ends in .wallmap." });
+          const path = chosen !== undefined ? resolve(chosen) : wallPathFor(name.trim().replace(/[\\/:*?"<>|]/g, "-"), env);
+          if (chosen !== undefined && existsSync(path)) return json(res, 409, { error: "That file already exists. Choose another name." });
           mkdirSync(dirname(path), { recursive: true });
           Wall.create(path, name.trim(), "dashboard").close();
           attach(path);
