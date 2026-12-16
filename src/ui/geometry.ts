@@ -11,12 +11,16 @@ export interface Box {
 export interface SceneImage extends Box {
   id: number;
   caption: string;
+  /** The longer text. Only the side panel and the search use it; the Wall draws the Caption. */
+  description: string;
   z: number;
   color: string | null;
   stackId: number | null;
   pictureId: number | null;
   pw: number;
   ph: number;
+  /** An animated GIF or WebP, a video, or a still (or no picture). */
+  moving: "animated" | "video" | null;
 }
 export interface SceneLink {
   id: number;

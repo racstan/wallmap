@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Wall } from "../src/wall.js";
 import { isLocalHost, startServer, type RunningServer } from "../src/server/server.js";
-import { png } from "./pictures.js";
+import { parseRange } from "../src/server/server.js";
+import { animatedGif, mp4, png } from "./pictures.js";
 import { closeLater, tempDir } from "./tmp.js";
 
 const running: RunningServer[] = [];
@@ -78,6 +79,74 @@ describe("dashboard server", () => {
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(bytes);
     const bad = await fetch(`${origin}/api/upload`, { method: "POST", headers: { origin, "x-wallmap-token": server.token }, body: "not a picture, just text" });
     expect(bad.status).toBe(400);
+  });
+
+  it("takes a video upload (with the browser size when the header has none) and serves Range requests", async () => {
+    const { get, server, origin } = await serve();
+    const auth = { origin, "x-wallmap-token": server.token };
+    // 3000 bytes: the header, then a pattern we can check slices of
+    const video = Buffer.alloc(3000);
+    video.set(mp4(320, 180));
+    for (let n = 600; n < video.length; n++) video[n] = n % 251;
+    const up = await fetch(`${origin}/api/upload?caption=Clip`, { method: "POST", headers: { ...auth, "x-wallmap-media": "video/mp4" }, body: video });
+    expect(up.status).toBe(200);
+    const noSize = Buffer.alloc(600);
+    noSize.set(mp4(0, 0));
+    expect((await fetch(`${origin}/api/upload`, { method: "POST", headers: { ...auth, "x-wallmap-media": "video/mp4" }, body: noSize })).status).toBe(400);
+    expect((await fetch(`${origin}/api/upload?width=640&height=360&caption=Sized`, { method: "POST", headers: { ...auth, "x-wallmap-media": "video/mp4" }, body: noSize })).status).toBe(200);
+    const wall = (await (await get("/api/wall")).json()) as { images: { caption: string; pictureId: number; pw: number; ph: number; moving: string | null }[] };
+    const clip = wall.images.find((i) => i.caption === "Clip")!;
+    expect([clip.pw, clip.ph, clip.moving]).toEqual([320, 180, "video"]);
+    expect(wall.images.find((i) => i.caption === "Sized")).toMatchObject({ pw: 640, ph: 360, moving: "video" });
+
+    const whole = await get(`/api/picture/${clip.pictureId}`);
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(whole.headers.get("content-type")).toBe("video/mp4");
+    expect(Buffer.from(await whole.arrayBuffer()).equals(video)).toBe(true);
+
+    const part = await get(`/api/picture/${clip.pictureId}`, { range: "bytes=1000-1499" });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 1000-1499/3000");
+    expect(part.headers.get("content-length")).toBe("500");
+    expect(Buffer.from(await part.arrayBuffer()).equals(video.subarray(1000, 1500))).toBe(true);
+    const open = await get(`/api/picture/${clip.pictureId}`, { range: "bytes=2900-" });
+    expect(open.status).toBe(206);
+    expect(open.headers.get("content-range")).toBe("bytes 2900-2999/3000");
+    expect(Buffer.from(await open.arrayBuffer()).equals(video.subarray(2900))).toBe(true);
+    const tail = await get(`/api/picture/${clip.pictureId}`, { range: "bytes=-10" });
+    expect(tail.headers.get("content-range")).toBe("bytes 2990-2999/3000");
+    expect(Buffer.from(await tail.arrayBuffer()).equals(video.subarray(2990))).toBe(true);
+    const clamped = await get(`/api/picture/${clip.pictureId}`, { range: "bytes=2000-9999" });
+    expect(clamped.headers.get("content-range")).toBe("bytes 2000-2999/3000");
+    await clamped.arrayBuffer();
+    const bad = await get(`/api/picture/${clip.pictureId}`, { range: "bytes=5000-6000" });
+    expect(bad.status).toBe(416);
+    expect(bad.headers.get("content-range")).toBe("bytes */3000");
+  });
+
+  it("parses Range headers", () => {
+    expect(parseRange(undefined, 100)).toBe("none");
+    expect(parseRange("bytes=0-9", 100)).toEqual({ start: 0, end: 9 });
+    expect(parseRange("bytes=90-", 100)).toEqual({ start: 90, end: 99 });
+    expect(parseRange("bytes=-5", 100)).toEqual({ start: 95, end: 99 });
+    expect(parseRange("bytes=-500", 100)).toEqual({ start: 0, end: 99 });
+    expect(parseRange("bytes=0-9, 20-29", 100)).toEqual({ start: 0, end: 9 });
+    for (const bad of ["bytes=100-", "bytes=9-3", "bytes=-0", "bytes=-", "items=0-1", "bytes=a-b"]) expect(parseRange(bad, 100), bad).toBe("bad");
+  });
+
+  it("marks an animated GIF as moving, and searches Descriptions", async () => {
+    const { get, post, server, origin } = await serve();
+    const up = await fetch(`${origin}/api/upload?caption=Spin`, { method: "POST", headers: { origin, "x-wallmap-token": server.token }, body: animatedGif(8, 6, 3) });
+    expect(up.status).toBe(200);
+    const wall = (await (await get("/api/wall")).json()) as { images: { caption: string; moving: string | null }[] };
+    expect(wall.images.find((i) => i.caption === "Spin")!.moving).toBe("animated");
+    expect(wall.images.find((i) => i.caption === "First")!.moving).toBeNull();
+    expect((await post("/api/ops", { ops: [{ op: "description", image: "First", description: "A quiet harbour at dawn" }] })).status).toBe(200);
+    const found = (await (await get("/api/search?q=harbour")).json()) as { images: { caption: string; description: string }[] };
+    expect(found.images.map((i) => i.caption)).toEqual(["First"]);
+    expect(found.images[0]!.description).toMatch(/harbour/);
+    expect(((await (await get("/api/search?q=first")).json()) as { images: unknown[] }).images).toHaveLength(1);
   });
 
   it("tells a page about changes made by another process (live updates)", async () => {

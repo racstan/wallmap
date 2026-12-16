@@ -7,6 +7,7 @@ export interface PersonalPrefs {
   showCaptions: "always" | "hover" | "never";
   showLinkLabels: boolean;
   newImageSize: "small" | "medium" | "large";
+  movingImages: "loop" | "once" | "paused";
   zoomOnOpen: "fit" | "last";
   wallsFolder: string;
 }
@@ -19,7 +20,7 @@ export interface WallPrefs {
 }
 
 export const prefs: { personal: PersonalPrefs; wall: WallPrefs } = {
-  personal: { theme: "auto", colourBlindPalette: false, animation: "system", showCaptions: "always", showLinkLabels: true, newImageSize: "medium", zoomOnOpen: "fit", wallsFolder: "" },
+  personal: { theme: "auto", colourBlindPalette: false, animation: "system", showCaptions: "always", showLinkLabels: true, newImageSize: "medium", movingImages: "loop", zoomOnOpen: "fit", wallsFolder: "" },
   wall: { name: "", description: "", placeholderPalette: "auto", drawLinks: true },
 };
 

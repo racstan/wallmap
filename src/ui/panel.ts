@@ -1,4 +1,4 @@
-// The Image panel (right-hand): edit an Image's Caption, choose its colour, give or replace its picture, see and
+// The Image panel (right-hand): edit an Image's Caption and Description, choose its colour, give or replace its picture, see and
 // edit its Links, and manage its Stack. Every save is one Change; the panel then says "Saved." with an Undo
 // button. Also the "+ Add Image" form and the panels for several Images and for one Link.
 import { TILE_COLOURS } from "../model/colour.js";
@@ -17,6 +17,8 @@ export interface PanelDeps {
   /** Runs ops as one Change; true when saved. */
   send: (ops: Op[], opts?: { select?: number[]; note?: string }) => Promise<boolean>;
   uploadPicture: (id: number, file: File) => Promise<void>;
+  /** Play/Pause of an animated picture or video, for this page session (the setting Moving Images decides until it is pressed). */
+  moving: { isPlaying: (pictureId: number) => boolean; toggle: (pictureId: number) => void };
   addFiles: (files: File[]) => Promise<void>;
   addPlaceholder: (caption: string) => Promise<void>;
   undo: () => Promise<void>;
@@ -93,7 +95,7 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
   const filePicker = (label: string, multiple: boolean, onFiles: (files: File[]) => void) => {
     const input = el("input");
     input.type = "file";
-    input.accept = "image/png,image/jpeg,image/gif,image/webp";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm";
     input.multiple = multiple;
     input.hidden = true;
     input.addEventListener("change", () => {
@@ -155,6 +157,29 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     });
     out.push(field("Caption", cap));
 
+    // Description: the longer text; one Change when you leave the box or press Ctrl+Enter
+    const desc = el("textarea");
+    desc.value = i.description;
+    desc.rows = 5;
+    desc.placeholder = "A longer description (optional)";
+    desc.setAttribute("aria-label", "Description");
+    let saved = i.description;
+    const commit = () => {
+      const text = desc.value.trim();
+      if (text === saved.trim()) return;
+      saved = text;
+      void save([{ op: "description", image: i.id, description: text }]);
+    };
+    desc.addEventListener("blur", commit);
+    desc.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        commit();
+      }
+    });
+    const descGroup = field("Description", desc, el("p", "Saved when you click away, or with Ctrl+Enter. The Wall shows only the Caption.", "hintline"));
+    out.push(descGroup);
+
     // Colour (the tile of a Placeholder Image)
     if (placeholder) {
       const sw = el("div", "", "swatches");
@@ -188,10 +213,25 @@ export function createPanel(root: HTMLElement, deps: PanelDeps): { render: (forc
     // Picture
     const pic = el("div");
     if (!placeholder) {
-      const img = el("img", "", "thumb");
-      img.src = `/api/picture/${i.pictureId}`;
-      img.alt = "";
-      pic.append(img);
+      if (i.moving === "video") {
+        const vid = el("video", "", "thumb");
+        vid.src = `/api/picture/${i.pictureId}`;
+        vid.muted = true;
+        vid.preload = "metadata";
+        vid.setAttribute("aria-label", "Video");
+        pic.append(vid);
+      } else {
+        const img = el("img", "", "thumb");
+        img.src = `/api/picture/${i.pictureId}`;
+        img.alt = "";
+        pic.append(img);
+      }
+      if (i.moving) {
+        const pid = i.pictureId!;
+        const play = button(deps.moving.isPlaying(pid) ? "Pause" : "Play", () => deps.moving.toggle(pid));
+        play.title = "Overrides the Moving Images setting for this picture until the page reloads";
+        pic.append(play);
+      }
     } else pic.append(el("p", "No picture yet. Giving it one keeps its place, size, Stack and Links."));
     pic.append(filePicker(placeholder ? "Choose a picture…" : "Replace picture…", false, (files) => void deps.uploadPicture(i.id, files[0]!)));
     out.push(field("Picture", pic));

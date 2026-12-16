@@ -21,7 +21,8 @@ describe("settings spec", () => {
         if (key !== "name") expect(checkValue(specs, key, s.default), key).toBe(s.default);
       }
     }
-    expect(Object.keys(PERSONAL)).toEqual(expect.arrayContaining(["theme", "colourBlindPalette", "animation", "wallsFolder", "zoomOnOpen", "showCaptions", "showLinkLabels", "newImageSize"]));
+    expect(Object.keys(PERSONAL)).toEqual(expect.arrayContaining(["theme", "colourBlindPalette", "animation", "wallsFolder", "zoomOnOpen", "showCaptions", "showLinkLabels", "newImageSize", "movingImages"]));
+    expect(PERSONAL.movingImages).toMatchObject({ group: "On the Wall", default: "loop", field: { type: "enum", choices: [{ value: "loop", label: "Loop" }, { value: "once", label: "Play once" }, { value: "paused", label: "Paused" }] } });
     expect(Object.keys(WALL)).toEqual(["name", "description", "placeholderPalette", "drawLinks"]);
     expect(Object.keys(PERSONAL).filter((k) => k in WALL)).toEqual([]);
   });
@@ -163,6 +164,16 @@ describe("wallmap settings", () => {
     expect((await wallmap("settings", "reset", "--personal")).out).toMatch(/back to the defaults/);
     expect(personalSettings(env).theme).toBe("auto");
     expect((await wallmap("settings", "reset")).code).toBe(2);
+  });
+
+  it("has Moving Images in the settings list, and checks its values", async () => {
+    const { env, wallmap } = setup();
+    expect((await wallmap("settings", "--personal")).out).toMatch(/movingImages: loop/);
+    expect((await wallmap("settings", "set", "movingImages", "once")).out).toMatch(/movingImages is now once/);
+    expect(personalSettings(env).movingImages).toBe("once");
+    const bad = await wallmap("settings", "set", "movingImages", "bounce");
+    expect(bad.code).toBe(1);
+    expect(bad.err).toMatch(/one of: loop, once, paused/);
   });
 
   it("sets this Wall's settings as undoable Changes", async () => {

@@ -184,6 +184,10 @@
       #panel .swatch.on { outline: 2px solid var(--primary); outline-offset: 2px; }
       #panel input.custom { width: 32px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
       #panel .thumb { display: block; width: 100%; max-height: 160px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 8px; }
+      #panel textarea { display: block; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: 400 14px/1.45 Figtree, sans-serif; }
+      #panel textarea:focus { border-color: var(--ring); outline: none; }
+      #panel .hintline { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+      #panel video.thumb { background: #000; }
       #panel .linkrow { padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
       #panel .linkrow .to { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
       #panel .linkrow .to b { flex: 1; font: 600 16px "Cormorant Garamond", Georgia, serif; }
@@ -225,7 +229,7 @@
       <input id="editor" type="text" autocomplete="off" />
       <div id="toast" role="status"></div>
       <div id="drop">Drop pictures here</div>
-      <div id="empty"><div><div class="line"></div><div class="circle"></div><h2>No Images yet</h2><p>Type a Caption to start with a Placeholder Image, or choose pictures.</p><div id="firstbox"><input id="firstcaption" type="text" placeholder="A Caption, such as Socrates" autocomplete="off" aria-label="Caption of the first Image" /><button class="btn primary" id="firstadd" type="button">Add</button><label class="btn" for="firstpick">Pictures…</label><input id="firstpick" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /></div></div></div>
+      <div id="empty"><div><div class="line"></div><div class="circle"></div><h2>No Images yet</h2><p>Type a Caption to start with a Placeholder Image, or choose pictures.</p><div id="firstbox"><input id="firstcaption" type="text" placeholder="A Caption, such as Socrates" autocomplete="off" aria-label="Caption of the first Image" /><button class="btn primary" id="firstadd" type="button">Add</button><label class="btn" for="firstpick">Pictures…</label><input id="firstpick" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" multiple hidden /></div></div></div>
       <button id="panelhandle" aria-label="Hide or show the side panel" title="Hide or show the side panel">›</button>
       <aside id="panel" aria-live="polite"></aside>
     </div>

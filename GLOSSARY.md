@@ -20,6 +20,10 @@ _Avoid_: text card, text note
 The short text belonging to an Image: what a Placeholder Image shows, and the name an Image is found by.
 _Avoid_: title, label
 
+**Description**:
+The longer text belonging to an Image: notes, a biography, where a picture came from. The Caption stays the short title; the Description is shown in the Image's panel and found by search, but the Wall draws only the Caption.
+_Avoid_: notes, body, details, alt text
+
 **Link**:
 A directed arrow from one Image to another, with an optional label and colour, such as Socrates to Plato, "teacher of".
 _Avoid_: edge, connection, relation

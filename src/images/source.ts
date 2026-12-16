@@ -1,9 +1,15 @@
 // Where a picture's bytes come from: a file, raw bytes, or a URL (downloaded once; the copy is stored).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { imageInfo, type ImageInfo } from "./info.js";
+import { isVideoMime, mediaInfo, type ImageInfo } from "./info.js";
 
 export const MAX_PICTURE_BYTES = 25 * 1024 * 1024;
+/** The most one video (MP4, WebM) a Wall accepts. */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+
+const mb = (n: number) => `${n / 1024 / 1024} MB`;
+/** The cap for a download or upload of this content type: the video cap for video/*, else the picture cap. */
+export const maxBytesFor = (contentType: string): number => (contentType.toLowerCase().startsWith("video/") ? MAX_VIDEO_BYTES : MAX_PICTURE_BYTES);
 
 export class PictureError extends Error {}
 
@@ -11,10 +17,21 @@ export interface Picture extends ImageInfo {
   bytes: Uint8Array;
 }
 
-export function pictureFromBytes(bytes: Uint8Array): Picture {
-  if (bytes.length > MAX_PICTURE_BYTES) throw new PictureError(`The picture is larger than ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
-  const info = imageInfo(bytes);
-  if (!info) throw new PictureError("That is not a PNG, JPEG, GIF or WebP picture.");
+/** `size` is what the browser reported for a video whose header could not be read; it is used for videos only. */
+export function pictureFromBytes(bytes: Uint8Array, size?: { width?: number; height?: number }): Picture {
+  const info = mediaInfo(bytes);
+  if (!info) {
+    if (bytes.length > MAX_PICTURE_BYTES) throw new PictureError(`The picture is larger than ${mb(MAX_PICTURE_BYTES)}.`);
+    throw new PictureError("That is not a PNG, JPEG, GIF, WebP, MP4 or WebM file.");
+  }
+  if (isVideoMime(info.mime)) {
+    if (bytes.length > MAX_VIDEO_BYTES) throw new PictureError(`The video is larger than ${mb(MAX_VIDEO_BYTES)}.`);
+    let { width, height } = info;
+    if (!(width > 0 && height > 0) && size?.width && size.height && size.width >= 1 && size.height >= 1) [width, height] = [Math.round(size.width), Math.round(size.height)];
+    if (!(width > 0 && height > 0)) throw new PictureError("Could not read the size of that video.");
+    return { ...info, width, height, bytes };
+  }
+  if (bytes.length > MAX_PICTURE_BYTES) throw new PictureError(`The picture is larger than ${mb(MAX_PICTURE_BYTES)}.`);
   return { ...info, bytes };
 }
 
@@ -29,7 +46,7 @@ export function pictureFromFile(path: string): Picture {
   return pictureFromBytes(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 }
 
-/** Downloads a picture once. Only http and https, image types only, at most MAX_PICTURE_BYTES. */
+/** Downloads a picture or video once. Only http and https, image types and MP4 or WebM video; at most MAX_PICTURE_BYTES (MAX_VIDEO_BYTES for a video). */
 export async function pictureFromUrl(url: string, fetcher: typeof fetch = fetch): Promise<Picture> {
   let parsed: URL;
   try {
@@ -46,9 +63,10 @@ export async function pictureFromUrl(url: string, fetcher: typeof fetch = fetch)
   }
   if (!res.ok) throw new PictureError(`Could not download ${url}: the server answered ${res.status}.`);
   const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-  if (!type.startsWith("image/")) throw new PictureError(`${url} is not a picture (it is ${type || "of unknown type"}).`);
+  if (!type.startsWith("image/") && type !== "video/mp4" && type !== "video/webm") throw new PictureError(`${url} is not a picture or video (it is ${type || "of unknown type"}).`);
+  const cap = maxBytesFor(type);
   const declared = Number(res.headers.get("content-length") ?? 0);
-  if (declared > MAX_PICTURE_BYTES) throw new PictureError(`${url} is larger than ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
+  if (declared > cap) throw new PictureError(`${url} is larger than ${mb(cap)}.`);
   const chunks: Uint8Array[] = [];
   let total = 0;
   const reader = res.body?.getReader();
@@ -57,9 +75,9 @@ export async function pictureFromUrl(url: string, fetcher: typeof fetch = fetch)
     const { done, value } = await reader.read();
     if (done) break;
     total += value.length;
-    if (total > MAX_PICTURE_BYTES) {
+    if (total > cap) {
       await reader.cancel();
-      throw new PictureError(`${url} is larger than ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
+      throw new PictureError(`${url} is larger than ${mb(cap)}.`);
     }
     chunks.push(value);
   }

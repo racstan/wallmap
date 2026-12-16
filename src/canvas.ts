@@ -21,6 +21,8 @@ interface CanvasNode {
   label?: string;
   /** Not in the JSON Canvas spec: the Image's Caption (a file node has no text of its own). Other apps ignore it. */
   caption?: string;
+  /** Not in the JSON Canvas spec either: the Image's Description. Other apps ignore it. */
+  description?: string;
 }
 interface CanvasEdge {
   id: string;
@@ -33,7 +35,7 @@ interface CanvasEdge {
   label?: string;
 }
 
-const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
+const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm" };
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
@@ -55,7 +57,7 @@ export function exportCanvas(wall: Wall, outPath: string): { canvas: string; fol
   }
   let pictures = 0;
   for (const i of images) {
-    const base = { id: `image-${i.id}`, x: Math.round(i.x), y: Math.round(i.y), width: Math.round(i.w), height: Math.round(i.h), ...(i.color ? { color: i.color } : {}) };
+    const base = { id: `image-${i.id}`, x: Math.round(i.x), y: Math.round(i.y), width: Math.round(i.w), height: Math.round(i.h), ...(i.color ? { color: i.color } : {}), ...(i.description ? { description: i.description } : {}) };
     const pic = i.pictureId !== null ? wall.picture(i.pictureId) : undefined;
     if (pic) {
       mkdirSync(folder, { recursive: true });
@@ -104,7 +106,7 @@ export function importCanvas(wall: Wall, path: string): { images: number; links:
         if (!caption) caption = basename(n.file, extname(n.file));
       } else if (n.type === "link") caption = caption || n.url || "link";
       if (!picture && !caption) caption = n.id;
-      const image = wall.addImage({ caption, picture, x: n.x, y: n.y, w: Math.max(1, n.width), h: Math.max(1, n.height), color: colour(n.color) });
+      const image = wall.addImage({ caption, description: typeof n.description === "string" ? n.description : undefined, picture, x: n.x, y: n.y, w: Math.max(1, n.width), h: Math.max(1, n.height), color: colour(n.color) });
       ids.set(n.id, image.id);
     }
     for (const e of edges) {

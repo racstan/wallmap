@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { Wall, WallError, WallFileError } from "../wall.js";
 import { importCanvas } from "../canvas.js";
 import { opObject, runOps } from "../ops.js";
-import { PictureError, pictureFromBytes } from "../images/source.js";
+import { MAX_VIDEO_BYTES, PictureError, pictureFromBytes } from "../images/source.js";
 import { wallPathFor, wallsFolder, defaultWallsFolder, recentEntries, rememberWall } from "../recent.js";
 import { personalSettings, personalStamp, resetPersonal, setPersonal } from "../settings/personal.js";
 import { WALL, PERSONAL, SettingsError } from "../settings/spec.js";
@@ -22,6 +22,27 @@ import * as z from "zod";
 export const DEFAULT_PORT = 27896;
 const MAX_JSON = 4 * 1024 * 1024;
 const MAX_UPLOAD = 30 * 1024 * 1024;
+/** An upload that says it is a video may be this big (the cap itself is MAX_VIDEO_BYTES in images/source.ts). */
+const MAX_VIDEO_UPLOAD = MAX_VIDEO_BYTES + 1024 * 1024;
+
+/** Reads a Range header for a body of `size` bytes: the first range only. "none" when absent, "bad" when it cannot be met. */
+export function parseRange(header: string | undefined, size: number): { start: number; end: number } | "none" | "bad" {
+  if (!header) return "none";
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(header.split(",")[0]!.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return "bad";
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0) return "bad";
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  return start >= size || start > end ? "bad" : { start, end };
+}
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -126,7 +147,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   }, 20000);
 
   const send = (res: ServerResponse, status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}) => {
-    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
+    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": String(Buffer.byteLength(body)), ...extra });
     res.end(body);
   };
   const json = (res: ServerResponse, status: number, value: unknown) => send(res, status, MIME[".json"]!, JSON.stringify(value));
@@ -193,7 +214,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       return undefined;
     }
     const body = await readBody(req, limit);
-    if (!body) json(res, 413, { error: "That is too large." });
+    if (!body) json(res, 413, { error: limit > MAX_UPLOAD ? `That is too large (a video can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB).` : "That is too large." });
     return body;
   };
 
@@ -309,11 +330,13 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
           return json(res, 200, { wall: wall.settings() });
         }
         if (route === "/api/upload") {
-          const body = await guarded(req, res, MAX_UPLOAD);
+          const isVideo = String(req.headers["x-wallmap-media"] ?? "").toLowerCase().startsWith("video/");
+          const body = await guarded(req, res, isVideo ? MAX_VIDEO_UPLOAD : MAX_UPLOAD);
           if (!body) return;
           const q = url.searchParams;
           const num = (k: string) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : undefined);
-          const picture = pictureFromBytes(new Uint8Array(body));
+          // width and height count for a video whose header could not be read; pictures ignore them
+          const picture = pictureFromBytes(new Uint8Array(body), { width: num("width"), height: num("height") });
           if (q.has("image")) {
             // gives (or replaces) the picture of an Image already on the Wall
             const image = wall.setPicture(Number(q.get("image")), picture);
@@ -354,9 +377,11 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       if (!sameSite) return json(res, 403, { error: "Not from another site." });
       if (!wall) return json(res, 409, { error: "No Wall is open." });
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const found = q ? wall.images().filter((i) => i.caption.toLowerCase().includes(q)) : [];
-      found.sort((a, b) => Number(b.caption.toLowerCase().startsWith(q)) - Number(a.caption.toLowerCase().startsWith(q)) || a.caption.localeCompare(b.caption));
-      return json(res, 200, { images: found.slice(0, 20).map((i) => ({ id: i.id, caption: i.caption, x: i.x, y: i.y, w: i.w, h: i.h, hasPicture: i.pictureId !== null })) });
+      const found = q ? wall.images().filter((i) => i.caption.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)) : [];
+      // a Caption match comes before one only in the Description
+      const rank = (i: { caption: string }) => (i.caption.toLowerCase().startsWith(q) ? 0 : i.caption.toLowerCase().includes(q) ? 1 : 2);
+      found.sort((a, b) => rank(a) - rank(b) || a.caption.localeCompare(b.caption));
+      return json(res, 200, { images: found.slice(0, 20).map((i) => ({ id: i.id, caption: i.caption, description: i.description.slice(0, 200), x: i.x, y: i.y, w: i.w, h: i.h, hasPicture: i.pictureId !== null })) });
     }
     if (route === "/api/wall") {
       if (!sameSite) return json(res, 403, { error: "Not from another site." });
@@ -374,9 +399,16 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     const pic = /^\/api\/picture\/(\d+)$/.exec(route);
     if (pic) {
       if (!sameSite) return json(res, 403, { error: "Not from another site." });
-      const p = wall?.picture(Number(pic[1]));
-      if (!p) return json(res, 404, { error: "No such picture." });
-      return send(res, 200, p.mime, Buffer.from(p.bytes), { "cache-control": "private, max-age=31536000, immutable", "content-security-policy": "sandbox" });
+      const id = Number(pic[1]);
+      const meta = wall?.pictureMeta(id);
+      if (!wall || !meta) return json(res, 404, { error: "No such picture." });
+      const headers = { "cache-control": "private, max-age=31536000, immutable", "content-security-policy": "sandbox", "accept-ranges": "bytes" };
+      const range = parseRange(req.headers.range, meta.size);
+      if (range === "bad") return send(res, 416, "text/plain; charset=utf-8", "", { ...headers, "content-range": `bytes */${meta.size}` });
+      if (range === "none") return send(res, 200, meta.mime, req.method === "HEAD" ? "" : Buffer.from(wall.picture(id)!.bytes), { ...headers, "content-length": String(meta.size) });
+      // a slice is read by SQLite, so a video is never loaded whole for one Range request
+      const part = req.method === "HEAD" ? Buffer.alloc(0) : Buffer.from(wall.pictureSlice(id, range.start, range.end - range.start + 1));
+      return send(res, 206, meta.mime, part, { ...headers, "content-range": `bytes ${range.start}-${range.end}/${meta.size}`, "content-length": String(range.end - range.start + 1) });
     }
     if (route === "/api/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });

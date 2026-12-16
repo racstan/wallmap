@@ -13,6 +13,7 @@ export interface PersonalSettings {
   showCaptions: "always" | "hover" | "never";
   showLinkLabels: boolean;
   newImageSize: "small" | "medium" | "large";
+  movingImages: "loop" | "once" | "paused";
   zoomOnOpen: "fit" | "last";
   wallsFolder: string;
 }

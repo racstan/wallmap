@@ -14,6 +14,7 @@ Stored per user in `settings.json` in the Wallmap home folder (`~/.wallmap`; `WA
 | `showCaptions` | always, hover, never | Captions under picture Images (`draw.ts`); a Placeholder Image always shows its Caption |
 | `showLinkLabels` | on/off | the pill on a Link |
 | `newImageSize` | small, medium, large | the size of a Placeholder Image added in the page (160x96, 200x120, 280x168) |
+| `movingImages` | loop, once, paused | animated GIF and WebP and videos (always muted): loop forever, play once and stay on the last frame, or show the first frame. Independent of `animation`. The panel's Play/Pause overrides it for one picture until the page reloads (`moving.ts`) |
 | `zoomOnOpen` | fit, last | the camera when a Wall opens: whole Wall, or the last view (kept in `localStorage` per Wall file) |
 | `wallsFolder` | text | where New Wall saves and Open looks; empty means Documents\Wallmap (`WALLMAP_WALLS` moves that default). `wallsFolder()` in `src/recent.ts` reads it. |
 

@@ -69,3 +69,60 @@ export function webp(kind: "lossy" | "lossless" | "extended", w: number, h: numb
   }
   return new Uint8Array(b);
 }
+
+/** A GIF with `frames` one-pixel frames (more than one makes it animated). */
+export function animatedGif(w: number, h: number, frames: number): Uint8Array {
+  const head = Buffer.alloc(13);
+  head.write("GIF89a", 0, "ascii");
+  head.writeUInt16LE(w, 6);
+  head.writeUInt16LE(h, 8);
+  const frame = Buffer.concat([
+    Buffer.from([0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00]), // graphic control extension, then its block terminator
+    Buffer.from([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0]), // image descriptor, no local colour table
+    Buffer.from([0x02, 0x02, 0x44, 0x01, 0x00]), // LZW minimum code size, one data block, terminator
+  ]);
+  return new Uint8Array(Buffer.concat([head, ...Array.from({ length: frames }, () => frame), Buffer.from([0x3b])]));
+}
+
+/** An extended WebP with the animation flag set. */
+export function animatedWebp(w: number, h: number): Uint8Array {
+  const b = Buffer.from(webp("extended", w, h));
+  b[20] = 0x02;
+  return new Uint8Array(b);
+}
+
+const box = (type: string, ...parts: Buffer[]) => {
+  const body = Buffer.concat(parts);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(8 + body.length);
+  return Buffer.concat([size, Buffer.from(type, "ascii"), body]);
+};
+
+/** A header-only MP4: an audio track (size 0) and then a video track of w x h in its tkhd box. */
+export function mp4(w: number, h: number, version: 0 | 1 = 0): Uint8Array {
+  const tkhd = (width: number, height: number) => {
+    const b = Buffer.alloc(version === 1 ? 96 : 84);
+    b[0] = version;
+    b.writeUInt32BE(width * 65536, b.length - 8);
+    b.writeUInt32BE(height * 65536, b.length - 4);
+    return box("tkhd", b);
+  };
+  const ftyp = box("ftyp", Buffer.from("isom"), Buffer.alloc(4), Buffer.from("isom"));
+  return new Uint8Array(Buffer.concat([ftyp, box("moov", box("trak", tkhd(0, 0)), box("trak", tkhd(w, h)))]));
+}
+
+const vint = (n: number) => Buffer.from([0x80 | n]);
+const el = (id: number[], ...parts: Buffer[]) => {
+  const body = Buffer.concat(parts);
+  return Buffer.concat([Buffer.from(id), vint(body.length), body]);
+};
+const uint16 = (id: number, n: number) => el([id], Buffer.from([n >> 8, n & 255]));
+
+/** A header-only WebM: EBML header, then a Segment of unknown size holding Tracks with one video track. */
+export function webm(w: number, h: number): Uint8Array {
+  const ebml = el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm")));
+  const video = el([0xe0], uint16(0xb0, w), uint16(0xba, h));
+  const tracks = el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], Buffer.from([1])), video));
+  const segment = Buffer.concat([Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), tracks]);
+  return new Uint8Array(Buffer.concat([ebml, segment]));
+}

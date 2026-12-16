@@ -2,7 +2,8 @@
 // table keeps row images so any Change can be undone and redone (src/history.ts).
 // Pictures are not tracked: they are stored once by content hash, and a Change only names them.
 
-export const FORMAT_VERSION = 1;
+// Format 2 added images.description and pictures.animated (see migrate() in wallFile.ts).
+export const FORMAT_VERSION = 2;
 
 /** The tables Changes write to. */
 export const TRACKED_TABLES = ["meta", "images", "links", "stacks"] as const;
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS pictures (
   mime TEXT NOT NULL,
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
+  animated INTEGER NOT NULL DEFAULT 0,   -- 1 for a GIF or WebP with more than one frame
   bytes BLOB NOT NULL
 );
 
@@ -29,6 +31,7 @@ CREATE TABLE IF NOT EXISTS pictures (
 CREATE TABLE IF NOT EXISTS images (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   caption TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',   -- the longer text; the Caption is the short title
   x REAL NOT NULL,
   y REAL NOT NULL,
   w REAL NOT NULL,

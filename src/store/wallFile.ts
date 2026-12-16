@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DatabaseSync as DatabaseSyncType, SQLInputValue, StatementSync as StatementSyncType } from "node:sqlite";
 import { sqlite } from "./sqlite.js";
+import { imageInfo } from "../images/info.js";
 import { FORMAT_VERSION, SCHEMA, TRACKED_TABLES, type TrackedTable } from "./schema.js";
 
 /** Who made a Change. */
@@ -76,6 +77,7 @@ export class WallFile {
         db.close();
         throw new WallFileError(`${full} is not a Wallmap Wall.`);
       }
+      if (version < FORMAT_VERSION) migrate(db);
     } catch (error) {
       if (error instanceof WallFileError) throw error;
       throw new WallFileError(`${full} is not a Wallmap Wall (${(error as Error).message}).`);
@@ -108,11 +110,11 @@ export class WallFile {
   }
 
   /** Stores a picture once (by content hash) and returns its id. Not a Change: only Images naming it are. */
-  storePicture(bytes: Uint8Array, mime: string, width: number, height: number): number {
+  storePicture(bytes: Uint8Array, mime: string, width: number, height: number, animated = false): number {
     const hash = createHash("sha256").update(bytes).digest("hex");
     const have = this.one<{ id: number }>("SELECT id FROM pictures WHERE hash = ?", hash);
     if (have) return have.id;
-    const info = this.prepare("INSERT INTO pictures (hash, mime, width, height, bytes) VALUES (?, ?, ?, ?, ?)").run(hash, mime, width, height, bytes);
+    const info = this.prepare("INSERT INTO pictures (hash, mime, width, height, animated, bytes) VALUES (?, ?, ?, ?, ?, ?)").run(hash, mime, width, height, animated ? 1 : 0, bytes);
     return Number(info.lastInsertRowid);
   }
 
@@ -205,6 +207,35 @@ export class Writer {
     if (!before) return;
     this.file.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     this.file.record({ table, id, before, after: null });
+  }
+}
+
+const hasColumn = (db: DatabaseSyncType, table: string, column: string): boolean =>
+  (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+
+/**
+ * Brings a Wall made by an older Wallmap up to FORMAT_VERSION. Runs in one transaction; the column
+ * checks make it safe when two processes open the same old file at once (the second finds it done).
+ * Format 2: images.description (empty), pictures.animated (worked out from the bytes of GIF and WebP).
+ * These are schema changes, not edits of the Wall, so they are not recorded as Changes.
+ */
+function migrate(db: DatabaseSyncType): void {
+  db.exec("PRAGMA busy_timeout = 3000");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!hasColumn(db, "images", "description")) db.exec("ALTER TABLE images ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+    if (!hasColumn(db, "pictures", "animated")) {
+      db.exec("ALTER TABLE pictures ADD COLUMN animated INTEGER NOT NULL DEFAULT 0");
+      const rows = db.prepare("SELECT id, bytes FROM pictures WHERE mime IN ('image/gif', 'image/webp')").all() as { id: number; bytes: Uint8Array }[];
+      const mark = db.prepare("UPDATE pictures SET animated = 1 WHERE id = ?");
+      for (const r of rows) if (imageInfo(r.bytes)?.animated) mark.run(r.id);
+    }
+    db.prepare("UPDATE meta SET value = ? WHERE key = 'format'").run(String(FORMAT_VERSION));
+    db.exec(`PRAGMA user_version = ${FORMAT_VERSION}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }
 

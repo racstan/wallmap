@@ -6,6 +6,7 @@ import { draw, type View } from "./draw.js";
 import { CAPTION_STRIP, boundsOf, centre, distanceToSegment, edgePoint, hiddenImages, hitCorner, hitImage, hitSide, overlaps, resizeBox, shownAs, type Box, type Corner, type SceneData, type SceneImage } from "./geometry.js";
 import { openHome } from "./home.js";
 import { openManage, stopWallmap } from "./manage.js";
+import { createClips } from "./moving.js";
 import { createPanel, type Op } from "./panel.js";
 import { motionOn, newImageSize, prefs, remember, type WallPrefs, type PersonalPrefs } from "./prefs.js";
 import { openSheet, type SettingsPayload, type Value } from "./settings.js";
@@ -49,13 +50,23 @@ const MIN_SIDE = 16;
 // ---- pictures: fetched once, kept as small bitmaps
 
 const pictures = new Map<string, CanvasImageSource | "loading" | "failed">();
+// moving pictures (animated GIF and WebP, video) are clips that give the current frame (moving.ts)
+const clips = createClips(() => prefs.personal.movingImages, () => requestDraw());
+const drawnClips = new Set<string>();
+let samples = new Map<number, SceneImage>();
 function pictureFor(id: number): CanvasImageSource | undefined {
   const key = `${scene?.key}:${id}`;
+  const sample = samples.get(id);
+  if (sample?.moving) {
+    drawnClips.add(key);
+    const clip = clips.get(key, id, sample.moving, { w: sample.pw, h: sample.ph });
+    if (!clip.failed()) return clip.frame(performance.now());
+    // a clip that could not be decoded falls back to the still the browser can make of it
+  }
   const have = pictures.get(key);
   if (have && have !== "loading" && have !== "failed") return have;
   if (!have) {
     pictures.set(key, "loading");
-    const sample = scene?.images.find((i) => i.pictureId === id);
     void (async () => {
       try {
         const blob = await (await fetch(`/api/picture/${id}`)).blob();
@@ -95,7 +106,10 @@ function paint(): void {
   if (pulse && age >= PULSE_MS) pulse = null;
   const opts = { showCaptions: prefs.personal.showCaptions, showLinkLabels: prefs.personal.showLinkLabels, drawLinks: prefs.wall.drawLinks, placeholderPalette: prefs.wall.placeholderPalette, colourBlind: prefs.personal.colourBlindPalette };
   const view: View = { scene, byId, camera, selection, selectedLink, hover, linkDrag, marquee, palette, opts, pulse: pulse ? { id: pulse.id, t: age / PULSE_MS } : null, picture: pictureFor, width, height, dpr };
+  drawnClips.clear();
   draw(ctx, view);
+  // a moving Image on screen that is playing keeps the page drawing; otherwise it stays idle
+  if (clips.settle(drawnClips)) requestDraw();
   $("hud").textContent = `${Math.round(camera.scale * 100)}%`;
   if (pulse) requestDraw();
   rememberView();
@@ -167,6 +181,7 @@ async function loadScene(first = false): Promise<void> {
   const changedWall = !scene || scene.key !== next.key;
   if (changedWall) {
     pictures.clear();
+    clips.clear();
     selection = new Set();
     selectedLink = null;
     adding = false;
@@ -176,6 +191,8 @@ async function loadScene(first = false): Promise<void> {
   scene = next;
   scene.images.sort((a, b) => a.z - b.z || a.id - b.id);
   byId = new Map(scene.images.map((i) => [i.id, i]));
+  samples = new Map();
+  for (const i of scene.images) if (i.pictureId !== null && !samples.has(i.pictureId)) samples.set(i.pictureId, i);
   prefs.wall = { ...prefs.wall, ...(scene as unknown as { settings: WallPrefs }).settings };
   if (pendingSelect) {
     selection = new Set(pendingSelect.filter((id) => byId.has(id)));
@@ -350,15 +367,47 @@ async function addPlaceholder(caption: string, at?: [number, number]): Promise<v
   await send([{ op: "add_image", caption: text, x, y, width: w, height: h }], undefined, "result");
 }
 
+/** A picture, or an MP4 or WebM video. */
+const isMedia = (f: File) => f.type.startsWith("image/") || f.type === "video/mp4" || f.type === "video/webm";
+const isVideo = (f: File) => f.type.startsWith("video/");
+/** Tells the server a video is coming, so it allows the bigger size (the server then checks it against its own cap). */
+const mediaHeader = (f: File): Record<string, string> => (isVideo(f) ? { "x-wallmap-media": f.type } : {});
+
+/** For a video: the size the browser reads from it, sent along in case the server cannot read it from the file's header. */
+async function sizeQuery(f: File): Promise<string> {
+  if (!isVideo(f)) return "";
+  const url = URL.createObjectURL(f);
+  try {
+    const v = document.createElement("video");
+    v.muted = true;
+    v.preload = "metadata";
+    const size = await new Promise<[number, number] | null>((done) => {
+      const timer = window.setTimeout(() => done(null), 4000);
+      v.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        done(v.videoWidth > 0 && v.videoHeight > 0 ? [v.videoWidth, v.videoHeight] : null);
+      };
+      v.onerror = () => {
+        window.clearTimeout(timer);
+        done(null);
+      };
+      v.src = url;
+    });
+    return size ? `&width=${size[0]}&height=${size[1]}` : "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function addFiles(files: File[], at?: [number, number]): Promise<void> {
   let [cx, cy] = at ?? viewCentre();
   const made: number[] = [];
   for (const f of files) {
-    if (!f.type.startsWith("image/")) continue;
+    if (!isMedia(f)) continue;
     try {
       const [x, y] = freePlace(cx, cy, 240, 180);
       const caption = f.name.replace(/\.[^.]+$/, "");
-      const r = await upload<{ id: number }>(`/api/upload?x=${x}&y=${y}&caption=${encodeURIComponent(caption)}`, f);
+      const r = await upload<{ id: number }>(`/api/upload?x=${x}&y=${y}&caption=${encodeURIComponent(caption)}${await sizeQuery(f)}`, f, mediaHeader(f));
       made.push(r.id);
       cx += 260;
     } catch (e) {
@@ -373,8 +422,9 @@ async function addFiles(files: File[], at?: [number, number]): Promise<void> {
 
 async function uploadPicture(id: number, f: File): Promise<void> {
   try {
-    await upload(`/api/upload?image=${id}`, f);
+    await upload(`/api/upload?image=${id}${await sizeQuery(f)}`, f, mediaHeader(f));
     pictures.clear();
+    clips.clear();
     pendingSelect = [id];
     await loadScene();
     panel.note("Saved.");
@@ -933,7 +983,7 @@ $<HTMLInputElement>("firstpick").addEventListener("change", (e) => {
 
 document.addEventListener("paste", (e) => {
   if (!scene || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-  const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+  const files = [...(e.clipboardData?.files ?? [])].filter(isMedia);
   if (files.length) {
     e.preventDefault();
     void addFiles(files, lastPointerWorld);
@@ -980,6 +1030,13 @@ const panel = createPanel(panelEl, {
   adding: () => adding,
   send: (ops, opts) => send(ops, opts),
   uploadPicture,
+  moving: {
+    isPlaying: (pictureId) => clips.isPlaying(`${scene?.key}:${pictureId}`),
+    toggle: (pictureId) => {
+      clips.toggle(`${scene?.key}:${pictureId}`, pictureId);
+      panel.render(true);
+    },
+  },
   addFiles: (files) => addFiles(files),
   addPlaceholder: (text) => addPlaceholder(text),
   undo: async () => void (await doHistory("undo")),
@@ -1081,6 +1138,7 @@ async function loadSettings(): Promise<void> {
   try {
     cfg = await get<SettingsPayload>("/api/settings");
     prefs.personal = { ...prefs.personal, ...(cfg.personal as unknown as PersonalPrefs) };
+    clips.syncAll(); // Moving Images may have changed
     if (cfg.wall) prefs.wall = { ...prefs.wall, ...(cfg.wall as unknown as WallPrefs) };
     applyPrefs();
     settingsSheet?.refresh();
@@ -1181,7 +1239,7 @@ mountCoffee($("coffeebox"));
 
 const findEl = $<HTMLInputElement>("find");
 const findList = $("findlist");
-let found: { id: number; caption: string }[] = [];
+let found: { id: number; caption: string; description?: string }[] = [];
 let activeHit = 0;
 let findTimer = 0;
 let findTicket = 0;
@@ -1200,7 +1258,7 @@ function paintFind(): void {
   if (found.length === 0) {
     const li = document.createElement("li");
     li.className = "none";
-    li.textContent = "No Image has that in its Caption.";
+    li.textContent = "No Image has that in its Caption or Description.";
     findList.append(li);
   }
   found.forEach((f, n) => {
@@ -1209,7 +1267,8 @@ function paintFind(): void {
     const b = document.createElement("b");
     b.textContent = f.caption || `Image ${f.id}`;
     const sp = document.createElement("span");
-    sp.textContent = byId.get(f.id)?.pictureId != null ? "picture" : "placeholder";
+    const inDescription = !!f.description && !f.caption.toLowerCase().includes(findEl.value.trim().toLowerCase());
+    sp.textContent = inDescription ? "in Description" : byId.get(f.id)?.pictureId != null ? "picture" : "placeholder";
     li.append(b, sp);
     li.addEventListener("mousedown", (ev) => {
       ev.preventDefault();
@@ -1249,7 +1308,7 @@ findEl.addEventListener("input", () => {
       return paintFind();
     }
     try {
-      const r = await get<{ images: { id: number; caption: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+      const r = await get<{ images: { id: number; caption: string; description?: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`);
       if (ticket !== findTicket) return;
       found = r.images;
       activeHit = 0;

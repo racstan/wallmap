@@ -29,9 +29,11 @@ Usage: wallmap <command> [options]   (each command takes --wall <file>; without 
   walls                                     Walls used lately, and those in the default folder
   list [--json]                              The Images on the Wall
   show [image] [--json]                      The Wall, or one Image and its Links and Stack
-  add [caption] [--file <f> | --url <u> | --text <t>] [--caption <c>] [--at x,y] [--size <w[xh]>] [--color <c>]
-                                             Add an Image; with only a Caption it is a Placeholder Image
-  caption <image> <text>                     Change an Image's Caption
+  add [caption] [--file <f> | --url <u> | --text <t>] [--caption <c>] [--description <d>] [--at x,y] [--size <w[xh]>] [--color <c>]
+                                             Add an Image (a picture, or an MP4 / WebM video); with only a Caption it is a Placeholder Image
+  caption <image> <text>                     Change an Image's Caption (its short title)
+  edit <image> [--caption <c>] [--description <d>]
+                                             Change an Image's Caption and/or Description (the longer text; "" clears it)
   color <image> <colour|auto>                Colour a Placeholder Image's tile (a name or #rrggbb)
   move <image>... (--to x,y | --by dx,dy)    Move Images (a Stack moves as one)
   resize <image> --size <w[xh]>              Change an Image's size (one side keeps its shape)
@@ -64,6 +66,7 @@ const OPTIONS = {
   url: { type: "string" },
   text: { type: "string" },
   caption: { type: "string" },
+  description: { type: "string" },
   at: { type: "string" },
   size: { type: "string" },
   color: { type: "string" },
@@ -243,6 +246,7 @@ async function onWall(wall: Wall, command: string, rest: string[], o: Opts, io: 
         if (o.json) out(JSON.stringify({ image: i, links, stack }, null, 2));
         else {
           const lines = [image(i)];
+          if (i.description) lines.push(`  Description: ${i.description}`);
           for (const l of links) lines.push(`  Link ${l.id}: ${l.from === i.id ? `to ${label(wall, l.to)}` : `from ${label(wall, l.from)}`}${l.label ? ` "${l.label}"` : ""}`);
           if (stack) lines.push(`  Stack "${stack.name}" (${stack.members.length} Images, ${stack.fanned ? "fanned out" : "gathered"}${stack.top === i.id ? ", this one on top" : ""})`);
           out(lines.join("\n"));
@@ -262,13 +266,25 @@ async function onWall(wall: Wall, command: string, rest: string[], o: Opts, io: 
       if (!picture && given.length === 0) throw new UsageError('Usage: wallmap add (--file <f> | --url <u> | --text <t>) [--at x,y] [--size w[xh]]');
       const at = o.at ? pair(o.at, "--at") : undefined;
       const sz = o.size ? size(o.size) : undefined;
-      const i = wall.addImage({ caption, picture, x: at?.[0], y: at?.[1], w: sz?.w, h: sz?.h, color: o.colour });
+      const i = wall.addImage({ caption, picture, x: at?.[0], y: at?.[1], w: sz?.w, h: sz?.h, color: o.colour, description: o.description });
       out(`Added ${picture ? "Image" : "Placeholder Image"} ${image(i)}`);
       return 0;
     }
     case "caption": {
       if (rest.length < 2) throw new UsageError("Usage: wallmap caption <image> <text>");
       out(`Caption now: ${image(wall.setCaption(rest[0]!, rest.slice(1).join(" ")))}`);
+      return 0;
+    }
+    case "edit": {
+      if (rest.length !== 1 || (o.caption === undefined && o.description === undefined)) throw new UsageError("Usage: wallmap edit <image> [--caption <c>] [--description <d>]");
+      const who = rest[0]!;
+      const id = wall.find(who).id;
+      // both edits are one Change, so one undo takes both back
+      wall.batch(`Edited "${wall.find(who).caption || id}"`, () => {
+        if (o.caption !== undefined) wall.setCaption(id, o.caption);
+        if (o.description !== undefined) wall.setDescription(id, o.description);
+      });
+      out(`Edited: ${image(wall.image(id))}`);
       return 0;
     }
     case "color": {

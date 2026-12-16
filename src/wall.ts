@@ -11,6 +11,8 @@ export class WallError extends Error {}
 export interface Image {
   id: number;
   caption: string;
+  /** The longer text; the Caption is the short title. */
+  description: string;
   x: number;
   y: number;
   w: number;
@@ -44,7 +46,15 @@ export interface PictureInfo {
   mime: string;
   width: number;
   height: number;
+  /** A GIF or WebP with more than one frame. */
+  animated: boolean;
 }
+
+/** What moves in an Image's picture: an animated GIF or WebP, a video, or nothing. */
+export type Moving = "animated" | "video" | null;
+
+/** The longest Description an Image takes, in characters. */
+export const MAX_DESCRIPTION = 20000;
 
 /** The Wall's own settings (docs/architecture/settings.md); stored in the file, changed as Changes. */
 export interface WallSettings {
@@ -60,7 +70,7 @@ export interface Scene {
   name: string;
   settings: WallSettings;
   changeId: number;
-  images: (Image & { pw: number; ph: number })[];
+  images: (Image & { pw: number; ph: number; moving: Moving })[];
   links: Link[];
   stacks: Stack[];
   canUndo: boolean;
@@ -69,6 +79,7 @@ export interface Scene {
 
 export interface AddImageInput {
   caption?: string;
+  description?: string;
   picture?: Picture;
   x?: number;
   y?: number;
@@ -83,8 +94,14 @@ export const PLACEHOLDER_SIZE: [number, number] = [200, 120];
 const GAP = 40;
 export const MIN_SIDE = 16;
 
-type ImageRow = { id: number; caption: string; x: number; y: number; w: number; h: number; z: number; color: string | null; stack_id: number | null; picture_id: number | null };
-const toImage = (r: ImageRow): Image => ({ id: r.id, caption: r.caption, x: r.x, y: r.y, w: r.w, h: r.h, z: r.z, color: r.color, stackId: r.stack_id, pictureId: r.picture_id });
+type ImageRow = { id: number; caption: string; description: string; x: number; y: number; w: number; h: number; z: number; color: string | null; stack_id: number | null; picture_id: number | null };
+const toImage = (r: ImageRow): Image => ({ id: r.id, caption: r.caption, description: r.description ?? "", x: r.x, y: r.y, w: r.w, h: r.h, z: r.z, color: r.color, stackId: r.stack_id, pictureId: r.picture_id });
+
+function cleanDescription(text: string): string {
+  const d = text.replace(/\r\n/g, "\n").trim();
+  if (d.length > MAX_DESCRIPTION) throw new WallError(`A Description can be at most ${MAX_DESCRIPTION} characters.`);
+  return d;
+}
 
 export class Wall {
   readonly file: WallFile;
@@ -147,11 +164,24 @@ export class Wall {
   }
 
   picture(id: number): (PictureInfo & { bytes: Uint8Array }) | undefined {
-    return this.file.one<PictureInfo & { bytes: Uint8Array }>("SELECT id, mime, width, height, bytes FROM pictures WHERE id = ?", id);
+    const r = this.file.one<Omit<PictureInfo, "animated"> & { animated: number; bytes: Uint8Array }>("SELECT id, mime, width, height, animated, bytes FROM pictures WHERE id = ?", id);
+    return r && { ...r, animated: r.animated === 1 };
   }
 
   pictureInfo(id: number | null): PictureInfo | undefined {
-    return id === null ? undefined : this.file.one<PictureInfo>("SELECT id, mime, width, height FROM pictures WHERE id = ?", id);
+    if (id === null) return undefined;
+    const r = this.file.one<Omit<PictureInfo, "animated"> & { animated: number }>("SELECT id, mime, width, height, animated FROM pictures WHERE id = ?", id);
+    return r && { ...r, animated: r.animated === 1 };
+  }
+
+  /** A picture's type and size in bytes, without reading its bytes (for Range requests). */
+  pictureMeta(id: number): { mime: string; size: number } | undefined {
+    return this.file.one<{ mime: string; size: number }>("SELECT mime, length(bytes) AS size FROM pictures WHERE id = ?", id);
+  }
+
+  /** `length` bytes of a picture from offset `start`, read by SQLite itself so the rest is never loaded. */
+  pictureSlice(id: number, start: number, length: number): Uint8Array {
+    return this.file.one<{ part: Uint8Array }>("SELECT substr(bytes, ?, ?) AS part FROM pictures WHERE id = ?", start + 1, length, id)?.part ?? new Uint8Array(0);
   }
 
   /** Finds an Image by id ("3" or "I3") or by exact Caption (case ignored). */
@@ -176,7 +206,7 @@ export class Wall {
   scene(): Scene {
     const images = this.images().map((i) => {
       const p = this.pictureInfo(i.pictureId);
-      return { ...i, pw: p?.width ?? 0, ph: p?.height ?? 0 };
+      return { ...i, pw: p?.width ?? 0, ph: p?.height ?? 0, moving: (p?.mime.startsWith("video/") ? "video" : p?.animated ? "animated" : null) as Moving };
     });
     return {
       name: this.name,
@@ -193,7 +223,8 @@ export class Wall {
   describe(i: Image): string {
     const kind = i.pictureId === null ? "placeholder" : "picture";
     const stack = i.stackId !== null ? `, stack ${this.file.get<{ name: string }>("stacks", i.stackId)?.name ?? i.stackId}` : "";
-    return `${i.id}  ${i.caption || "(no Caption)"}  [${kind}] at ${round(i.x)},${round(i.y)} size ${round(i.w)}x${round(i.h)}${stack}`;
+    const note = i.description ? `  - ${i.description.replace(/\s+/g, " ").slice(0, 80)}${i.description.length > 80 ? "..." : ""}` : "";
+    return `${i.id}  ${i.caption || "(no Caption)"}  [${kind}] at ${round(i.x)},${round(i.y)} size ${round(i.w)}x${round(i.h)}${stack}${note}`;
   }
 
   // ---- writing: Images
@@ -206,6 +237,7 @@ export class Wall {
 
   addImage(input: AddImageInput): Image {
     const caption = (input.caption ?? "").trim();
+    const description = cleanDescription(input.description ?? "");
     if (!input.picture && !caption) throw new WallError("An Image needs a picture or a Caption.");
     let [w, h] = input.picture ? fitSide(input.picture.width, input.picture.height, PICTURE_SIDE) : PLACEHOLDER_SIZE;
     if (input.w !== undefined && input.h !== undefined) [w, h] = [input.w, input.h];
@@ -219,9 +251,9 @@ export class Wall {
     const y = input.y ?? fy;
     const verb = input.picture ? "Added Image" : "Added Placeholder Image";
     const id = this.file.change(this.actor, `${verb} "${caption || "(no Caption)"}"`, (wr) => {
-      const pictureId = input.picture ? this.file.storePicture(input.picture.bytes, input.picture.mime, input.picture.width, input.picture.height) : null;
+      const pictureId = input.picture ? this.file.storePicture(input.picture.bytes, input.picture.mime, input.picture.width, input.picture.height, input.picture.animated) : null;
       const z = (this.file.one<{ z: number | null }>("SELECT MAX(z) AS z FROM images")?.z ?? 0) + 1;
-      return wr.insert("images", { caption, x, y, w, h, z, color, stack_id: null, picture_id: pictureId });
+      return wr.insert("images", { caption, description, x, y, w, h, z, color, stack_id: null, picture_id: pictureId });
     });
     return this.image(id);
   }
@@ -229,6 +261,14 @@ export class Wall {
   setCaption(who: string | number, caption: string): Image {
     const i = this.find(who);
     this.file.change(this.actor, `Changed the Caption of "${i.caption || i.id}" to "${caption}"`, (w) => w.update("images", i.id, { caption: caption.trim() }));
+    return this.image(i.id);
+  }
+
+  /** Sets an Image's Description (the longer text); an empty text clears it. One Change. */
+  setDescription(who: string | number, description: string): Image {
+    const i = this.find(who);
+    const text = cleanDescription(description);
+    this.file.change(this.actor, `Changed the Description of "${i.caption || i.id}"`, (w) => w.update("images", i.id, { description: text }));
     return this.image(i.id);
   }
 
@@ -298,7 +338,7 @@ export class Wall {
   setPicture(who: string | number, picture: Picture, keepSize = true): Image {
     const i = this.find(who);
     this.file.change(this.actor, `Gave "${i.caption || i.id}" a picture`, (w) => {
-      const pictureId = this.file.storePicture(picture.bytes, picture.mime, picture.width, picture.height);
+      const pictureId = this.file.storePicture(picture.bytes, picture.mime, picture.width, picture.height, picture.animated);
       const size = keepSize || i.pictureId !== null ? {} : fitInto(picture.width, picture.height, i.w, i.h);
       w.update("images", i.id, { picture_id: pictureId, ...size });
     });
