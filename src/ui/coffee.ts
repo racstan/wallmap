@@ -8,7 +8,7 @@ const CUP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke=
 
 export function mountCoffee(box: HTMLElement): void {
   const button = document.createElement("button");
-  button.className = "btn icon coffee-btn";
+  button.className = "btn icon ghost coffee-btn";
   button.id = "coffeebtn";
   button.type = "button";
   button.title = "Buy me a coffee";

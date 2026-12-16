@@ -958,6 +958,8 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "Enter" && selectedLink !== null) {
     editLinkLabel(selectedLink);
   } else if (!mod && e.key.toLowerCase() === "f") void runAction("fit");
+  else if (!mod && (e.key === "+" || e.key === "=")) zoomBy(1.25);
+  else if (!mod && e.key === "-") zoomBy(1 / 1.25);
   else if (e.key === "]") void runAction("front");
   else if (e.key === "[") void runAction("back");
 });
@@ -1107,6 +1109,13 @@ let cfg: SettingsPayload | null = null;
 let settingsSheet: { refresh: () => void; close: () => void } | null = null;
 let manageSheet: { refresh: () => void; close: () => void } | null = null;
 
+const ICON = (d: string) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const THEME_ICONS: Record<ThemeChoice, string> = {
+  light: ICON('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  dark: ICON('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'),
+  auto: ICON('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
+};
+
 function applyTheme(): void {
   const choice = prefs.personal.theme as ThemeChoice;
   const mode = resolveTheme(choice, dark.matches);
@@ -1131,7 +1140,11 @@ function applyTheme(): void {
   set("--danger", palette.danger);
   document.documentElement.dataset.mode = mode;
   document.documentElement.style.colorScheme = mode;
-  $("theme").textContent = `Theme: ${choice}`;
+  // the theme button shows the current choice as an icon; its title says what a click does
+  const nextName = { auto: "light", light: "dark", dark: "follow the system" }[choice];
+  const nowName = { auto: "follow the system", light: "light", dark: "dark" }[choice];
+  $("theme").innerHTML = THEME_ICONS[choice];
+  $("theme").title = `Theme: ${nowName} (click for ${nextName})`;
   remember.set("wallmap-theme", choice);
   requestDraw();
 }
@@ -1235,6 +1248,11 @@ $("settingsbtn").addEventListener("click", toggleSettings);
 $("managebtn").addEventListener("click", () => (manageEl.classList.contains("open") ? (manageEl.classList.remove("open"), remember.set("wallmap-sheet", "none")) : openHistory()));
 $("wallsbtn").addEventListener("click", () => void showHome());
 $("fit").addEventListener("click", () => void runAction("fit"));
+// the view dock: zoom out and in about the middle of the Wall, or back to 100%
+const zoomBy = (k: number) => animateTo(zoomAt(camera, width / 2, height / 2, k, MIN_SCALE, MAX_SCALE), 200);
+$("zoomout").addEventListener("click", () => zoomBy(1 / 1.25));
+$("zoomin").addEventListener("click", () => zoomBy(1.25));
+$("hud").addEventListener("click", () => zoomBy(1 / camera.scale));
 // Arrange: the selected Images, or the whole Wall; then the camera glides to show them.
 mountArrange($("arrangebox"), $("arrangebtn"), (pattern) => void arrangeImages(pattern));
 async function arrangeImages(pattern: string): Promise<void> {
@@ -1416,6 +1434,7 @@ function listen(): void {
   source.addEventListener("hello", () => {
     live.classList.add("on");
     $("livetext").textContent = "live";
+    live.title = "Live: changes from the CLI or an AI show up here at once";
   });
   source.addEventListener("change", () => {
     if (document.body.classList.contains("home")) return;
@@ -1426,6 +1445,7 @@ function listen(): void {
   source.onerror = () => {
     live.classList.remove("on");
     $("livetext").textContent = "offline";
+    live.title = "Offline: not connected to Wallmap";
   };
 }
 
