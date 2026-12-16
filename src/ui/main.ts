@@ -1247,7 +1247,7 @@ $("theme").addEventListener("click", () => {
 });
 mountCoffee($("coffeebox"));
 
-// ---- search: find an Image by Caption, ease the camera to it and ring it briefly
+// ---- search: find an Image by Caption or Description, ease the camera to it and ring it briefly
 
 const findEl = $<HTMLInputElement>("find");
 const findList = $("findlist");
