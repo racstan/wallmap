@@ -1,11 +1,12 @@
 // One vocabulary of writes shared by the MCP server and the dashboard's server: a list of ops, run as
 // ONE Change. Pictures (file or url) are fetched first (async), then the writes run together.
 import * as z from "zod";
+import { PATTERNS } from "./arrange.js";
 import { Wall, WallError, type Image } from "./wall.js";
 import { pictureFromFile, pictureFromUrl, type Picture } from "./images/source.js";
 
 export const OP_NAMES = [
-  "add_image", "caption", "description", "color", "move", "resize", "place", "order", "picture", "remove",
+  "add_image", "caption", "description", "color", "move", "arrange", "resize", "place", "order", "picture", "remove",
   "link", "update_link", "unlink", "stack_create", "stack_add", "stack_remove", "stack_fan", "stack_gather", "stack_delete", "stack_top", "stack_rename",
   "rename_wall", "wall_settings", "wall_settings_reset",
 ] as const;
@@ -17,7 +18,7 @@ export const opShape = {
   op: z.enum(OP_NAMES),
   as: z.string().optional().describe("add_image, stack_create: a name later ops in the same batch can use as @name."),
   image: ref.optional().describe("An Image id or Caption (or @name)."),
-  images: z.array(ref).optional().describe("Several Images (move, order, remove, stack_create, stack_add, stack_remove)."),
+  images: z.array(ref).optional().describe("Several Images (move, arrange, order, remove, stack_create, stack_add, stack_remove)."),
   caption: z.string().optional().describe("add_image, caption: the Image's short title."),
   description: z.string().optional().describe("add_image, description: the Image's longer text (empty clears it)."),
   file: z.string().optional().describe("add_image, picture: a picture or video (MP4, WebM) file on this computer."),
@@ -29,6 +30,8 @@ export const opShape = {
   width: z.number().optional(),
   height: z.number().optional(),
   color: z.string().optional().describe("A colour name or #rrggbb."),
+  pattern: z.enum(PATTERNS).optional().describe("arrange: grid, rectangle, row, column, circle or triangle."),
+  gap: z.number().optional().describe("arrange: space between Images (default 40). `images` empty or absent means the whole Wall."),
   position: z.enum(["front", "back"]).optional().describe("order."),
   from: ref.optional().describe("link, unlink: the Image the arrow leaves."),
   to: ref.optional().describe("link, unlink: the Image the arrow points at."),
@@ -116,6 +119,13 @@ export async function runOps(wall: Wall, ops: Op[], summary?: string): Promise<O
           const moved = op.dx !== undefined || op.dy !== undefined ? wall.move(who, { dx: op.dx ?? 0, dy: op.dy ?? 0 }) : wall.move(who, { x: need(op.x, "x and y (or dx and dy)", n, op.op), y: need(op.y, "x and y", n, op.op) });
           moved.forEach(note);
           lines.push(`Moved ${moved.map((i) => i.id).join(", ")}`);
+          break;
+        }
+        case "arrange": {
+          const who = (op.images ?? (op.image !== undefined ? [op.image] : [])).map((v) => r(v, n));
+          const moved = wall.arrange(who.length ? who : "all", need(op.pattern, `pattern (${PATTERNS.join(", ")})`, n, op.op), op.gap);
+          moved.forEach(note);
+          lines.push(`Arranged ${moved.length} Image${moved.length === 1 ? "" : "s"} as a ${op.pattern}`);
           break;
         }
         case "resize": {

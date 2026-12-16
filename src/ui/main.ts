@@ -1,5 +1,6 @@
 // The Wall view: state, pointer and keyboard handling, and talking to the server. Drawing is draw.ts.
 import { get, post, upload } from "./api.js";
+import { mountArrange } from "./arrangeMenu.js";
 import { fit, lerp, pan, toWorld, zoomAt, type Camera } from "./camera.js";
 import { mountCoffee } from "./coffee.js";
 import { draw, type View } from "./draw.js";
@@ -1233,6 +1234,19 @@ $("settingsbtn").addEventListener("click", toggleSettings);
 $("managebtn").addEventListener("click", () => (manageEl.classList.contains("open") ? (manageEl.classList.remove("open"), remember.set("wallmap-sheet", "none")) : openHistory()));
 $("wallsbtn").addEventListener("click", () => void showHome());
 $("fit").addEventListener("click", () => void runAction("fit"));
+// Arrange: the selected Images, or the whole Wall; then the camera glides to show them.
+mountArrange($("arrangebox"), $("arrangebtn"), (pattern) => void arrangeImages(pattern));
+async function arrangeImages(pattern: string): Promise<void> {
+  if (!scene) return;
+  const ids = [...selection];
+  const ok = await send([{ op: "arrange", images: ids, pattern: pattern as Op["pattern"] }]);
+  if (!ok || !scene) return;
+  const stacks = new Set(scene.images.filter((i) => selection.has(i.id) && i.stackId !== null).map((i) => i.stackId));
+  const shown = ids.length ? new Set(scene.images.filter((i) => selection.has(i.id) || (i.stackId !== null && stacks.has(i.stackId))).map((i) => i.id)) : null;
+  const hidden = hiddenImages(scene);
+  const b = boundsOf(scene.images.filter((i) => (shown ? shown.has(i.id) : true) && !hidden.has(i.id)));
+  if (b) animateTo(fit(b, width, height, 90, 1.2));
+}
 $("undobtn").addEventListener("click", () => void runAction("undo"));
 $("redobtn").addEventListener("click", () => void runAction("redo"));
 

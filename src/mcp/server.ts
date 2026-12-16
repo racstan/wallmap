@@ -23,7 +23,7 @@ const fail = (error: unknown) => ({ content: [{ type: "text" as const, text: err
 const { op: _op, ...fields } = opShape;
 
 /** tool action -> the op it runs */
-const IMAGE_OPS = { add: "add_image", caption: "caption", description: "description", color: "color", move: "move", resize: "resize", place: "place", order: "order", picture: "picture", remove: "remove" } as const;
+const IMAGE_OPS = { add: "add_image", caption: "caption", description: "description", color: "color", move: "move", arrange: "arrange", resize: "resize", place: "place", order: "order", picture: "picture", remove: "remove" } as const;
 const LINK_OPS = { add: "link", update: "update_link", remove: "unlink" } as const;
 const STACK_OPS = { create: "stack_create", add: "stack_add", remove: "stack_remove", fan: "stack_fan", gather: "stack_gather", delete: "stack_delete", top: "stack_top", rename: "stack_rename" } as const;
 
@@ -108,7 +108,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       title: "Images",
       description:
         "Images on the Wall. list: all Images (id, Caption, place, size, Stack, start of the Description). show: one Image, its full Description and its Links. add: new Image (file or url for a picture or an MP4/WebM video, or caption only for a Placeholder Image; description, x, y, width, height optional). " +
-        "caption (the short title), description (the longer text; empty clears it), color, move (x,y or dx,dy), resize (width and/or height), place (x,y,width,height), order (position front|back), picture (give an Image a picture), remove.",
+        "caption (the short title), description (the longer text; empty clears it), color, move (x,y or dx,dy), arrange (pattern grid|rectangle|row|column|circle|triangle, optional gap; images empty = the whole Wall), resize (width and/or height), place (x,y,width,height), order (position front|back), picture (give an Image a picture), remove.",
       inputSchema: { action: z.enum(["list", "show", ...(Object.keys(IMAGE_OPS) as (keyof typeof IMAGE_OPS)[])]), ...fields },
     },
     run(async ({ action, ...args }) => {
@@ -155,7 +155,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
     {
       title: "Batch",
       description:
-        "Many writes as ONE Change (one undo takes them all back; all or nothing). Each record is an op: add_image, caption, description, color, move, resize, place, order, picture, remove, link, update_link, unlink, stack_create, stack_add, stack_remove, stack_fan, stack_gather, stack_delete, stack_top, stack_rename, rename_wall, wall_settings, wall_settings_reset. " +
+        "Many writes as ONE Change (one undo takes them all back; all or nothing). Each record is an op: add_image, caption, description, color, move, arrange, resize, place, order, picture, remove, link, update_link, unlink, stack_create, stack_add, stack_remove, stack_fan, stack_gather, stack_delete, stack_top, stack_rename, rename_wall, wall_settings, wall_settings_reset. " +
         'Use "as" to name a new Image or Stack and "@name" to use it later in the batch.',
       inputSchema: { summary: z.string().optional(), records: z.array(opObject).min(1).max(2000) },
     },

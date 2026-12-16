@@ -79,6 +79,8 @@ describe("wallmap mcp", () => {
     expect((await call("links", { action: "list" })).text).toMatch(/1 -> 2 "teacher of"/);
     await call("links", { action: "update", from: "Socrates", to: "Plato", label: "mentor of" });
     expect((await call("images", { action: "move", image: "Plato", dx: 10, dy: 5 })).text).toMatch(/Moved 2/);
+    expect((await call("images", { action: "arrange", pattern: "row" })).text).toMatch(/Arranged 3 Images as a row/);
+    expect((await call("history", { action: "undo" })).text).toMatch(/Arranged 3 Images as a row/);
     expect((await call("images", { action: "caption", image: "Plato", caption: "Plato of Athens" })).error).toBe(false);
     expect((await call("images", { action: "resize", image: 1, width: 400 })).text).toMatch(/400x240/);
     expect((await call("images", { action: "order", images: [1], position: "front" })).error).toBe(false);

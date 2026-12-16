@@ -81,6 +81,16 @@
       .coffee-go { display: flex; flex-wrap: wrap; gap: 8px; }
       .coffee-go a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 
+      /* arrange: a button with a small menu of patterns */
+      .arrange-wrap { position: relative; flex: none; display: inline-flex; }
+      #arrangebtn.on { background: var(--surface-2); }
+      .arrange-pop { position: absolute; top: 44px; right: 0; z-index: 60; width: 168px; padding: 6px; display: flex; flex-direction: column; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 8px 28px rgba(0,0,0,0.16); }
+      .arrange-pop[hidden] { display: none; }
+      .arrange-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 500 13px Figtree, system-ui, sans-serif; cursor: pointer; text-align: left; }
+      .arrange-item svg { flex: none; color: var(--muted); }
+      .arrange-item:hover, .arrange-item:focus-visible { background: var(--surface-2); outline: none; }
+      .arrange-item:hover svg { color: var(--text); }
+
       /* side sheets: Settings and History */
       #settings, #manage { position: fixed; top: 56px; right: 0; bottom: 0; z-index: 40; width: min(400px, 100%); display: none; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border-strong); box-shadow: -10px 0 30px rgba(0,0,0,0.12); }
       #manage { background: var(--bg); overflow: auto; padding: 16px 20px; }
@@ -217,6 +227,7 @@
       <button class="btn icon wallonly" id="undobtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
       <button class="btn icon wallonly" id="redobtn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
       <button class="btn wallonly" id="fit" title="Show the whole Wall (F)">Fit</button>
+      <span class="arrange-wrap wallonly" id="arrangebox"><button class="btn" id="arrangebtn" title="Arrange the selected Images (or the whole Wall) in a pattern">Arrange</button></span>
       <button class="btn" id="wallsbtn" title="Your Walls: switch, make a new one, or import">Walls</button>
       <button class="btn wallonly" id="managebtn" title="History: recent Changes, Undo and Redo, and stopping Wallmap">History</button>
       <button class="btn" id="theme" title="Light, dark, or follow the system">Theme: auto</button>

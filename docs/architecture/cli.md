@@ -8,4 +8,5 @@
 - `add ... --description <d>` sets the Description of a new Image; `edit <image> [--caption <c>] [--description <d>]` changes the Caption and/or Description as one Change (`""` clears the Description; `caption <image> <text>` still sets only the Caption). `show <image>` prints the Description. `--file` and `--url` take MP4 and WebM videos as well as pictures.
 - Errors (`WallError`, `PictureError`, bad usage) print a plain sentence and return 1 (2 for usage).
 
+- `wallmap arrange <grid|rectangle|row|column|circle|triangle> [image]... [--gap n]`: lay the Images (or the whole Wall) out in a pattern as one undoable Change (default gap 40).
 - `wallmap settings [get <key> | set <key> <value> | reset] [--personal | --this-wall]`: personal settings (`settings.json` in the home folder) and this Wall's (undoable Changes). See [settings](settings.md).

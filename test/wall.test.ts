@@ -203,4 +203,39 @@ describe("Wall", () => {
     expect(() => Wall.create(path, "Again", "cli")).toThrow(/already exists/);
     expect(() => Wall.open(join(tempDir(), "no.wallmap"), "cli")).toThrow(/No Wall/);
   });
+
+  it("arranges Images in a pattern as one Change that one undo takes back", () => {
+    const b = fresh();
+    const ids = [b.addImage({ caption: "a", x: 0, y: 0 }).id, b.addImage({ caption: "b", x: 900, y: 40 }).id, b.addImage({ caption: "c", x: 100, y: 700 }).id];
+    const before = b.images().map((i) => [i.id, i.x, i.y]);
+    const n = b.history(50).length;
+    b.arrange(ids, "column", 20);
+    expect(b.history(50).length).toBe(n + 1);
+    expect(b.history(1)[0]!.summary).toBe("Arranged 3 Images as a column");
+    const col = b.images();
+    expect(col[1]!.y - (col[0]!.y + col[0]!.h)).toBeCloseTo(20);
+    b.undo();
+    expect(b.images().map((i) => [i.id, i.x, i.y])).toEqual(before);
+    b.redo();
+    expect(b.images()[1]!.y).toBe(col[1]!.y);
+    expect(() => fresh().arrange("all", "grid")).toThrow(/no Images/);
+  });
+
+  it("arranges a gathered Stack as one unit and a fanned Stack's Images one by one", () => {
+    const b = fresh();
+    const a = b.addImage({ caption: "a", x: 0, y: 0 });
+    const c = b.addImage({ caption: "c", x: 50, y: 20 });
+    const d = b.addImage({ caption: "d", x: 1000, y: 0 });
+    b.createStack("S", [a.id, c.id]);
+    b.gather("S");
+    const gathered = [b.image(a.id), b.image(c.id)].map((i) => [i.x - b.image(a.id).x, i.y - b.image(a.id).y]);
+    b.arrange([c.id, d.id], "row", 40); // picking one member takes the whole Stack
+    const after = [b.image(a.id), b.image(c.id)].map((i) => [i.x - b.image(a.id).x, i.y - b.image(a.id).y]);
+    expect(after).toEqual(gathered);
+    expect(b.history(1)[0]!.summary).toBe("Arranged 3 Images as a row");
+    b.fan("S");
+    b.arrange([a.id, c.id], "column", 10);
+    expect(b.image(a.id).x).toBeCloseTo(b.image(c.id).x, 5); // same width, one column
+    expect(Math.abs(b.image(a.id).y - b.image(c.id).y)).toBeGreaterThan(100);
+  });
 });

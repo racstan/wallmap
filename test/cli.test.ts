@@ -67,6 +67,19 @@ describe("wallmap CLI", () => {
     expect((await wallmap("history")).out).toMatch(/cli: Created Wall "t"/);
   });
 
+  it("arrange lays Images out as one Change", async () => {
+    const { wallmap } = setup();
+    await wallmap("new", "t");
+    await wallmap("add", "--text", "A", "--at", "0,0");
+    await wallmap("add", "--text", "B", "--at", "500,300");
+    await wallmap("add", "--text", "C", "--at", "40,900");
+    expect((await wallmap("arrange", "column", "--gap", "10")).out).toMatch(/Arranged 3 Images as a column/);
+    expect((await wallmap("arrange", "row", "A", "B")).out).toMatch(/Arranged 2 Images as a row/);
+    expect((await wallmap("arrange", "blob")).code).not.toBe(0);
+    expect((await wallmap("undo")).out).toMatch(/^Undid: Arranged 2 Images as a row/);
+    expect((await wallmap("undo")).out).toMatch(/^Undid: Arranged 3 Images as a column/);
+  });
+
   it("stacks: create, fan, gather, top, remove, delete", async () => {
     const { wallmap } = setup();
     await wallmap("new", "t");

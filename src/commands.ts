@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Wall, WallError, WallFileError, type Image } from "./wall.js";
+import { PATTERNS, type Pattern } from "./arrange.js";
 import { exportCanvas, importCanvas } from "./canvas.js";
 import { pictureFromFile, pictureFromUrl, PictureError, type Picture } from "./images/source.js";
 import { wallPathFor, wallsFolder, latestWall, recentWalls, rememberWall } from "./recent.js";
@@ -36,6 +37,7 @@ Usage: wallmap <command> [options]   (each command takes --wall <file>; without 
                                              Change an Image's Caption and/or Description (the longer text; "" clears it)
   color <image> <colour|auto>                Colour a Placeholder Image's tile (a name or #rrggbb)
   move <image>... (--to x,y | --by dx,dy)    Move Images (a Stack moves as one)
+  arrange <pattern> [image]... [--gap n]     Lay Images (or the whole Wall) out as a grid, rectangle, row, column, circle or triangle
   resize <image> --size <w[xh]>              Change an Image's size (one side keeps its shape)
   front <image>... | back <image>...         Bring Images to the front or send them to the back
   picture <image> (--file <f> | --url <u>) [--fit]
@@ -76,6 +78,7 @@ const OPTIONS = {
   label: { type: "string" },
   as: { type: "string" },
   limit: { type: "string" },
+  gap: { type: "string" },
   port: { type: "string" },
   json: { type: "boolean" },
   personal: { type: "boolean" },
@@ -290,6 +293,16 @@ async function onWall(wall: Wall, command: string, rest: string[], o: Opts, io: 
     case "color": {
       if (rest.length !== 2) throw new UsageError("Usage: wallmap color <image> <colour|auto>");
       out(image(wall.setColour(rest[0]!, rest[1] === "auto" ? null : rest[1]!)));
+      return 0;
+    }
+    case "arrange": {
+      const pattern = rest[0] as Pattern | undefined;
+      if (!pattern || !PATTERNS.includes(pattern)) throw new UsageError(`Usage: wallmap arrange <${PATTERNS.join("|")}> [image]... [--gap n]`);
+      const gap = o.gap === undefined ? undefined : Number(o.gap);
+      if (gap !== undefined && !(gap >= 0)) throw new UsageError("--gap must be a number, zero or more.");
+      const who = rest.slice(1);
+      const moved = wall.arrange(who.length ? who : "all", pattern, gap);
+      out(`Arranged ${moved.length} Image${moved.length === 1 ? "" : "s"} as a ${pattern}`);
       return 0;
     }
     case "move": {

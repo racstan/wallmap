@@ -4,6 +4,7 @@ import { WallFile, WallFileError, type Actor } from "./store/wallFile.js";
 import { canRedo, canUndo, listChanges, redo as redoChange, undo as undoChange, type ChangeInfo } from "./history.js";
 import { parseColour } from "./model/colour.js";
 import type { Picture } from "./images/source.js";
+import { arrange as arrangeBoxes, DEFAULT_GAP, type Box, type Pattern } from "./arrange.js";
 import { WALL, checkValue, defaults, isPersonalKey, SettingsError, type SettingValue } from "./settings/spec.js";
 
 export class WallError extends Error {}
@@ -292,6 +293,48 @@ export class Wall {
       for (const i of all) w.update("images", i.id, { x: i.x + dx, y: i.y + dy });
     });
     return all.map((i) => this.image(i.id));
+  }
+
+  /**
+   * Lays Images out in a pattern as ONE Change. A gathered Stack moves as one unit (any member picks the whole Stack);
+   * a fanned Stack's Images are arranged one by one. `who` is the Images to arrange, or "all" for the whole Wall.
+   */
+  arrange(who: (string | number)[] | "all", pattern: Pattern, gap: number = DEFAULT_GAP): Image[] {
+    const picked = who === "all" ? this.images() : this.findMany(who);
+    if (picked.length === 0) throw new WallError("There are no Images to arrange.");
+    const stacks = new Map(this.stacks().map((s) => [s.id, s]));
+    const all = new Map(this.images().map((i) => [i.id, i]));
+    const units = new Map<number, Image[]>(); // unit id (first Image) -> its Images
+    const seen = new Set<number>();
+    for (const i of picked) {
+      const s = i.stackId === null ? undefined : stacks.get(i.stackId);
+      const members = s && !s.fanned ? s.members.map((m) => all.get(m)!).filter(Boolean) : [i];
+      if (members.some((m) => seen.has(m.id))) continue;
+      members.forEach((m) => seen.add(m.id));
+      units.set(members[0]!.id, members);
+    }
+    const boxes: Box[] = [...units].map(([id, ms]) => {
+      const x = Math.min(...ms.map((m) => m.x));
+      const y = Math.min(...ms.map((m) => m.y));
+      return { id, x, y, w: Math.max(...ms.map((m) => m.x + m.w)) - x, h: Math.max(...ms.map((m) => m.y + m.h)) - y };
+    });
+    let spots;
+    try {
+      spots = arrangeBoxes(boxes, pattern, gap);
+    } catch (e) {
+      throw new WallError((e as Error).message);
+    }
+    const box = new Map(boxes.map((b) => [b.id, b]));
+    return this.batch(`Arranged ${seen.size} Image${seen.size === 1 ? "" : "s"} as a ${pattern}`, () => {
+      for (const sp of spots) {
+        const b = box.get(sp.id)!;
+        const dx = sp.x - b.x;
+        const dy = sp.y - b.y;
+        if (dx === 0 && dy === 0) continue;
+        for (const m of units.get(sp.id)!) this.place(m.id, { x: m.x + dx, y: m.y + dy, w: m.w, h: m.h });
+      }
+      return [...seen].map((id) => this.image(id));
+    });
   }
 
   /** The Images plus every other member of their Stacks. */
