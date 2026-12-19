@@ -1,6 +1,7 @@
 {
   "name": "wallmap",
   "version": "0.1.0",
+  "mcpName": "io.github.racstan/wallmap",
   "description": "A local-first wall of Images: one infinite canvas per file, with a CLI, an MCP server and a browser dashboard.",
   "author": "Rachit Asthana",
   "repository": {

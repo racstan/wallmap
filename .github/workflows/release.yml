@@ -1,5 +1,5 @@
 # Publishing a GitHub release (tag vX.Y.Z) publishes that version to npm, PyPI and the Docker image (ghcr.io, and
-# Docker Hub).
+# Docker Hub), then lists it in the official MCP Registry (server.json).
 # npm: Trusted Publishing (no token; npm trusts this workflow file and adds provenance).
 # PyPI: Trusted Publishing (no token; pypi.org trusts this workflow file for the project wallmap).
 # ghcr.io: the workflow's own GITHUB_TOKEN. Docker Hub: secret DOCKERHUB_TOKEN (Read & Write); skipped without it.
@@ -189,3 +189,43 @@ jobs:
             ${{ env.GHCR_IMAGE }}:latest
             ${{ steps.exists.outputs.hub != 'skip' && format('docker.io/{0}:{1}', env.IMAGE, env.VERSION) || '' }}
             ${{ steps.exists.outputs.hub != 'skip' && format('docker.io/{0}:latest', env.IMAGE) || '' }}
+
+  # The official MCP Registry (registry.modelcontextprotocol.io) lists server.json once the npm package, the
+  # image and the PyPI package it names exist, so it runs last. It signs in through GitHub (OIDC), no token.
+  registry:
+    name: MCP Registry
+    needs: [npm, pypi, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.npm.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - name: server.json and src/version.ts agree with the release
+        run: |
+          for v in "$(node -p "require('./server.json').version")" \
+                   "$(node -p "require('./server.json').packages.find(p => p.registryType === 'npm').version")" \
+                   "$(node -p "require('./server.json').packages.find(p => p.registryType === 'pypi').version")" \
+                   "$(node -p "require('./server.json').packages.find(p => p.registryType === 'oci').identifier.split(':').pop()")" \
+                   "$(sed -n 's/^export const VERSION = "\(.*\)";$/\1/p' src/version.ts)"; do
+            if [ "$v" != "$VERSION" ]; then echo "::error::server.json or src/version.ts says $v, the release is $VERSION"; exit 1; fi
+          done
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz
+          echo "a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Publish to the MCP Registry
+        run: |
+          name=$(node -p "encodeURIComponent(require('./server.json').name)")
+          status=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.modelcontextprotocol.io/v0/servers/$name/versions/$VERSION")
+          if [ "$status" = "200" ]; then
+            echo "Version $VERSION is already in the MCP Registry."
+          else
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          fi

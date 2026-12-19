@@ -25,7 +25,7 @@ docker run --rm -v "$PWD:/data" rachitasthana/wallmap new philosophers   # makes
 docker run -i --rm -v "$PWD:/data" rachitasthana/wallmap mcp             # the MCP server on stdio
 ```
 
-Your Walls are the files in the folder you mount on `/data`. On Linux add `--user "$(id -u):$(id -g)"` so the files belong to you. The browser dashboard (`wallmap open`) listens on 127.0.0.1 only, so it is not available from the container: use npm or pipx for it.
+Your Walls are the files in the folder you mount on `/data`. On Linux add `--user "$(id -u):$(id -g)"` so the files belong to you. For the browser dashboard, publish its port on this computer only: `docker run --rm -p 127.0.0.1:27896:27896 -v "$PWD:/data" rachitasthana/wallmap serve`, then open http://localhost:27896.
 
 From a clone: `npm install && npm run build`, then `node dist/cli.js ...`.
 
@@ -67,6 +67,8 @@ Commands act on the last Wall used, or on `--wall <file>`. Images are named by i
 ```
 claude mcp add wallmap -- wallmap mcp
 ```
+
+Wallmap is also in the official [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.racstan/wallmap`.
 
 The AI gets a few grouped tools (walls, images, links, stacks, batch, history). Every write is a Change by `mcp`, and an open dashboard shows it live. See [docs/architecture/mcp.md](docs/architecture/mcp.md).
 

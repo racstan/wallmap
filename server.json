@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.racstan/wallmap",
+  "title": "Wallmap",
+  "description": "A local wall of Images (an infinite canvas in one file) that an AI can build: Images, Links, Stacks, undo.",
+  "repository": {
+    "url": "https://github.com/racstan/wallmap",
+    "source": "github"
+  },
+  "websiteUrl": "https://wallmap.racstan.dev",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "wallmap",
+      "version": "0.1.0",
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/racstan/wallmap:0.1.0",
+      "runtimeHint": "docker",
+      "runtimeArguments": [
+        { "type": "named", "name": "-i" },
+        { "type": "named", "name": "-v", "value": "wallmap:/data" }
+      ],
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "pypi",
+      "identifier": "wallmap",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

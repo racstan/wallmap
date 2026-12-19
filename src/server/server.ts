@@ -700,7 +700,9 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       wall?.close();
       fail(error.code === "EADDRINUSE" ? new PortBusyError(`Port ${port} is already in use by another program. Pick another with --port <n>.`) : error);
     });
-    server.listen(port, "127.0.0.1", ok);
+    // Only a container sets WALLMAP_HOST (0.0.0.0), so a port published as 127.0.0.1:27896 reaches it;
+    // the Host check above still refuses any name but localhost.
+    server.listen(port, env.WALLMAP_HOST || "127.0.0.1", ok);
   });
   const actual = (server.address() as AddressInfo).port;
   origins.push(`http://127.0.0.1:${actual}`, `http://localhost:${actual}`);

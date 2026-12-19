@@ -4,7 +4,8 @@ FROM node:22-bookworm-slim
 ARG VERSION=latest
 RUN npm install -g wallmap@${VERSION} && npm cache clean --force \
  && mkdir -p /data && chown node:node /data
-LABEL org.opencontainers.image.title="wallmap" \
+LABEL io.modelcontextprotocol.server.name="io.github.racstan/wallmap" \
+      org.opencontainers.image.title="wallmap" \
       org.opencontainers.image.description="A local-first wall of Images: one infinite canvas per file, with a CLI and an MCP server." \
       org.opencontainers.image.source="https://github.com/racstan/wallmap" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
@@ -13,8 +14,11 @@ USER node
 ENV WALLMAP_WALLS=/data
 WORKDIR /data
 VOLUME /data
-# The browser dashboard listens on 127.0.0.1 inside the container and answers only to localhost, so it cannot be
-# reached from outside: use `npm install -g wallmap` or `pipx install wallmap` for `wallmap open`.
+# The dashboard: `docker run --rm -p 127.0.0.1:27896:27896 -v "$PWD:/data" rachitasthana/wallmap serve`, then open
+# http://localhost:27896. WALLMAP_HOST makes it listen on the container's own address; it still answers only to
+# localhost names, so publish the port on 127.0.0.1.
+ENV WALLMAP_HOST=0.0.0.0
+EXPOSE 27896
 ENTRYPOINT ["wallmap"]
 # `docker run -i --rm -v "$PWD:/data" rachitasthana/wallmap mcp` runs the MCP server on stdio.
 CMD ["--help"]
