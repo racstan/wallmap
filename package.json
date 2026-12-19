@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "A local-first wall of Images: one infinite canvas per file, with a CLI, an MCP server and a browser dashboard.",
   "author": "Rachit Asthana",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/racstan/wallmap.git"
+  },
+  "homepage": "https://github.com/racstan/wallmap#readme",
+  "bugs": {
+    "url": "https://github.com/racstan/wallmap/issues"
+  },
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "bin": {
@@ -21,8 +29,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-cli.mjs",
     "test": "vitest run",
+    "build:python": "npm run build && node scripts/build-python.mjs",
     "typecheck": "tsc --noEmit && tsc -p src/ui/tsconfig.json && tsc -p src/ui/tsconfig.sw.json",
-    "start": "node dist/cli.js"
+    "start": "node dist/cli.js",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",

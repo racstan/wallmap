@@ -12,6 +12,21 @@ Needs Node 22.13 or newer.
 npm install -g wallmap
 ```
 
+Or, with no Node installed (the Python package brings its own Node.js):
+
+```
+pipx install wallmap         # or run it once: uvx wallmap open
+```
+
+Or in Docker, for the CLI and the MCP server (the image is `rachitasthana/wallmap`, also `ghcr.io/racstan/wallmap`):
+
+```
+docker run --rm -v "$PWD:/data" rachitasthana/wallmap new philosophers   # makes ./philosophers.wallmap
+docker run -i --rm -v "$PWD:/data" rachitasthana/wallmap mcp             # the MCP server on stdio
+```
+
+Your Walls are the files in the folder you mount on `/data`. On Linux add `--user "$(id -u):$(id -g)"` so the files belong to you. The browser dashboard (`wallmap open`) listens on 127.0.0.1 only, so it is not available from the container: use npm or pipx for it.
+
 From a clone: `npm install && npm run build`, then `node dist/cli.js ...`.
 
 ## From the browser
