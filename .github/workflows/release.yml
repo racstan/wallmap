@@ -1,0 +1,191 @@
+# Publishing a GitHub release (tag vX.Y.Z) publishes that version to npm, PyPI and the Docker image (ghcr.io, and
+# Docker Hub).
+# npm: Trusted Publishing (no token; npm trusts this workflow file and adds provenance).
+# PyPI: Trusted Publishing (no token; pypi.org trusts this workflow file for the project wallmap).
+# ghcr.io: the workflow's own GITHUB_TOKEN. Docker Hub: secret DOCKERHUB_TOKEN (Read & Write); skipped without it.
+# Either step is skipped when that version is already published, so a re-run is safe.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, such as v0.2.0"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  PACKAGE: wallmap
+  IMAGE: rachitasthana/wallmap
+  GHCR_IMAGE: ghcr.io/racstan/wallmap
+
+jobs:
+  npm:
+    name: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing and provenance
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Version matches the tag
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          tag="$TAG"
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::package.json says $version but the release tag is $tag"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Already on npm?
+        id: published
+        run: |
+          if npm view "$PACKAGE@${{ steps.version.outputs.version }}" version >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$PACKAGE@${{ steps.version.outputs.version }} is already on npm: skipping npm publish."
+          fi
+      - name: npm 11.5.1 or newer (needed for Trusted Publishing)
+        if: steps.published.outputs.skip != 'true'
+        run: npm install -g npm@latest
+      - if: steps.published.outputs.skip != 'true'
+        run: npm ci
+      - name: Publish to npm (runs typecheck, tests and build first)
+        if: steps.published.outputs.skip != 'true'
+        run: npm publish --access public
+
+  pypi:
+    name: PyPI
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # PyPI Trusted Publishing
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Already on PyPI?
+        id: published
+        env:
+          VERSION: ${{ needs.npm.outputs.version }}
+        run: |
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/wallmap/$VERSION/json")" = "200" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "wallmap $VERSION is already on PyPI: skipping PyPI."
+          fi
+      - if: steps.published.outputs.skip != 'true'
+        run: npm ci
+      - name: Build the Python package
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          npm run build:python
+          python -m pip install --quiet build==1.3.0
+          python -m build python
+          py=$(python -c "import runpy; print(runpy.run_path('python/src/wallmap/_version.py')['__version__'])")
+          echo "Built wallmap $py for PyPI."
+      - name: Publish to PyPI
+        id: publish
+        if: steps.published.outputs.skip != 'true'
+        continue-on-error: true # a missing PyPI publisher must not fail the release; the warning below says what to do
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: python/dist/
+      - name: PyPI was skipped
+        if: steps.publish.outcome == 'failure'
+        run: |
+          echo "::warning::Publishing to PyPI failed. If this is the first release, add a pending publisher on pypi.org (project wallmap, owner racstan, repository wallmap, workflow release.yml) and re-run this workflow."
+
+  docker:
+    name: Docker image
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # ghcr.io
+    env:
+      VERSION: ${{ needs.npm.outputs.version }}
+      HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: env.HUB_TOKEN != ''
+        uses: docker/login-action@v4
+        with:
+          username: rachitasthana
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Built once: a version already on ghcr.io is copied to Docker Hub as it is; one on both is skipped.
+      - name: Check where the image is already published
+        id: exists
+        run: |
+          if docker manifest inspect "$GHCR_IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$GHCR_IMAGE:$VERSION is already published."
+            echo "ghcr=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$HUB_TOKEN" ]; then
+            echo "::warning::No DOCKERHUB_TOKEN secret, so the image is not published to Docker Hub."
+            echo "hub=skip" >> "$GITHUB_OUTPUT"
+          elif docker manifest inspect "docker.io/$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already on Docker Hub."
+            echo "hub=skip" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Wait until npm serves the package (the image installs it from npm)
+        if: steps.exists.outputs.ghcr != 'true'
+        run: |
+          url="https://registry.npmjs.org/$PACKAGE/-/$PACKAGE-$VERSION.tgz"
+          for _ in $(seq 1 60); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = "200" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::$url was not available after 10 minutes"
+          exit 1
+      - if: steps.exists.outputs.ghcr == 'true' && steps.exists.outputs.hub != 'skip'
+        name: Copy the published image to Docker Hub
+        run: docker buildx imagetools create -t "docker.io/$IMAGE:$VERSION" -t "docker.io/$IMAGE:latest" "$GHCR_IMAGE:$VERSION"
+      - name: Build and push (Intel/AMD and ARM)
+        if: steps.exists.outputs.ghcr != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: |
+            ${{ env.GHCR_IMAGE }}:${{ env.VERSION }}
+            ${{ env.GHCR_IMAGE }}:latest
+            ${{ steps.exists.outputs.hub != 'skip' && format('docker.io/{0}:{1}', env.IMAGE, env.VERSION) || '' }}
+            ${{ steps.exists.outputs.hub != 'skip' && format('docker.io/{0}:latest', env.IMAGE) || '' }}
