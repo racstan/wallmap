@@ -202,9 +202,11 @@ jobs:
     env:
       VERSION: ${{ needs.npm.outputs.version }}
     steps:
+      # A release reads server.json from its tag; a run by hand reads it from the branch it runs on, so a
+      # listing the registry refused can be fixed there and sent again without moving the tag.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || github.sha }}
       - name: server.json and src/version.ts agree with the release
         run: |
           for v in "$(node -p "require('./server.json').version")" \

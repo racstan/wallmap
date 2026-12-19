@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.racstan/wallmap",
   "title": "Wallmap",
-  "description": "A local wall of Images (an infinite canvas in one file) that an AI can build: Images, Links, Stacks, undo.",
+  "description": "A local wall of Images, an infinite canvas in one file, that an AI can build with Links, Stacks and undo.",
   "repository": {
     "url": "https://github.com/racstan/wallmap",
     "source": "github"
