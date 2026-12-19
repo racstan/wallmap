@@ -109,7 +109,7 @@ export async function runOps(wall: Wall, ops: Op[], summary?: string): Promise<O
           break;
         }
         case "color": {
-          const i = wall.setColour(r(need(op.image, "image", n, op.op), n), op.color ?? null);
+          const i = wall.setColour(r(need(op.image, "image", n, op.op), n), need(op.color, 'color (a colour, or "auto")', n, op.op));
           note(i);
           lines.push(`Colour of ${i.id}: ${i.color ?? "automatic"}`);
           break;

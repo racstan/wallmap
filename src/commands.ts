@@ -1,6 +1,6 @@
 // The `wallmap` command's actions. runCli takes the arguments and where to write, and returns the
 // exit code, so tests can run it without starting a process.
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Wall, WallError, WallFileError, type Image } from "./wall.js";
@@ -205,21 +205,25 @@ async function dispatch(argv: string[], io: Io): Promise<number> {
   }
 
   // commands on a Wall
-  const path = o.wall ? resolve(o.wall) : latestWall(io.env);
-  if (!path) throw new UsageError("No Wall to work on. Make one with: wallmap new <name>");
   if (command === "import-canvas" && o.as) {
     const target = wallPathFor(o.as, io.env);
     mkdirSync(dirname(target), { recursive: true });
     const wall = Wall.create(target, basename(target).replace(/\.wallmap$/i, ""), "cli");
+    let ok = false;
     try {
-      rememberWall(wall.path, io.env);
       const r = importCanvas(wall, rest[0] ?? "");
+      ok = true;
       io.out(`Made Wall "${wall.name}" at ${wall.path}: ${r.images} Images, ${r.links} Links, ${r.stacks} Stacks\n${r.notes.map((n) => `Note: ${n}\n`).join("")}`);
     } finally {
       wall.close();
+      // a failed import leaves no empty Wall behind, and only a finished one becomes the last Wall used
+      if (ok) rememberWall(wall.path, io.env);
+      else rmSync(wall.path, { force: true });
     }
     return 0;
   }
+  const path = o.wall ? resolve(o.wall) : latestWall(io.env);
+  if (!path) throw new UsageError("No Wall to work on. Make one with: wallmap new <name>");
   const wall = Wall.open(path, "cli");
   try {
     rememberWall(wall.path, io.env);

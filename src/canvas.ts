@@ -3,7 +3,7 @@
 // Placeholder Images, `text` nodes. Links become edges. Stacks become group nodes around their members.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { Wall, WallError } from "./wall.js";
+import { MIN_SIDE, Wall, WallError } from "./wall.js";
 import { pictureFromFile } from "./images/source.js";
 import { parseColour } from "./model/colour.js";
 
@@ -84,6 +84,8 @@ export function importCanvas(wall: Wall, path: string): { images: number; links:
   } catch {
     throw new WallError(`${full} is not a JSON Canvas file.`);
   }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc) || (doc.nodes !== undefined && !Array.isArray(doc.nodes)) || (doc.edges !== undefined && !Array.isArray(doc.edges)))
+    throw new WallError(`${full} is not a JSON Canvas file.`);
   const nodes = (doc.nodes ?? []).filter((n) => n && typeof n.id === "string" && [n.x, n.y, n.width, n.height].every(Number.isFinite));
   const edges = doc.edges ?? [];
   const notes: string[] = [];
@@ -106,7 +108,7 @@ export function importCanvas(wall: Wall, path: string): { images: number; links:
         if (!caption) caption = basename(n.file, extname(n.file));
       } else if (n.type === "link") caption = caption || n.url || "link";
       if (!picture && !caption) caption = n.id;
-      const image = wall.addImage({ caption, description: typeof n.description === "string" ? n.description : undefined, picture, x: n.x, y: n.y, w: Math.max(1, n.width), h: Math.max(1, n.height), color: colour(n.color) });
+      const image = wall.addImage({ caption, description: typeof n.description === "string" ? n.description : undefined, picture, x: n.x, y: n.y, w: Math.max(MIN_SIDE, n.width), h: Math.max(MIN_SIDE, n.height), color: colour(n.color) });
       ids.set(n.id, image.id);
     }
     for (const e of edges) {

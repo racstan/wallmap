@@ -1,7 +1,7 @@
 // A Wall: Images, Links and Stacks on an infinite canvas, kept in one .wallmap file. Every write
 // is one Change (WallFile.change), so it is recorded with who made it and can be undone and redone.
 import { WallFile, WallFileError, type Actor } from "./store/wallFile.js";
-import { canRedo, canUndo, listChanges, redo as redoChange, undo as undoChange, type ChangeInfo } from "./history.js";
+import { canRedo, canUndo, HistoryError, listChanges, redo as redoChange, undo as undoChange, type ChangeInfo } from "./history.js";
 import { parseColour } from "./model/colour.js";
 import type { Picture } from "./images/source.js";
 import { arrange as arrangeBoxes, DEFAULT_GAP, type Box, type Pattern } from "./arrange.js";
@@ -201,7 +201,9 @@ export class Wall {
   }
 
   findMany(who: (string | number)[]): Image[] {
-    return who.map((w) => this.find(w));
+    // the same Image named twice counts once
+    const seen = new Set<number>();
+    return who.map((w) => this.find(w)).filter((i) => !seen.has(i.id) && !!seen.add(i.id));
   }
 
   scene(): Scene {
@@ -284,6 +286,7 @@ export class Wall {
   /** Moves Images (and everything in their Stacks) to a place, or by an amount. Moving one Image of a Stack moves the whole Stack. */
   move(who: (string | number)[], to: { x: number; y: number } | { dx: number; dy: number }): Image[] {
     const picked = this.findMany(who);
+    if (picked.length === 0) throw new WallError("Name at least one Image to move.");
     const all = this.withStacks(picked);
     const anchor = picked[0]!;
     const [dx, dy] = "dx" in to ? [to.dx, to.dy] : [to.x - anchor.x, to.y - anchor.y];
@@ -331,7 +334,8 @@ export class Wall {
         const dx = sp.x - b.x;
         const dy = sp.y - b.y;
         if (dx === 0 && dy === 0) continue;
-        for (const m of units.get(sp.id)!) this.place(m.id, { x: m.x + dx, y: m.y + dy, w: m.w, h: m.h });
+        // only the place changes, so an Image smaller than MIN_SIDE (from an older file or an import) is no obstacle
+        for (const m of units.get(sp.id)!) this.file.change(this.actor, `Moved "${m.caption || m.id}"`, (w) => w.update("images", m.id, { x: m.x + dx, y: m.y + dy }));
       }
       return [...seen].map((id) => this.image(id));
     });
@@ -641,7 +645,8 @@ export class Wall {
     try {
       return fn();
     } catch (error) {
-      if (error instanceof Error && error.constructor.name === "HistoryError") throw new WallError(error.message);
+      // instanceof, not the class name: the bundled CLI is minified, which renames classes
+      if (error instanceof HistoryError) throw new WallError(error.message);
       throw error;
     }
   }

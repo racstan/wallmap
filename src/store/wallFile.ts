@@ -124,8 +124,9 @@ export class WallFile {
       if (this.joined) return fn(new Writer(this));
       throw new Error("A Change is already running on this Wall.");
     }
-    this.ops = [];
+    // BEGIN first: if it fails (the file is locked), no Change has started and the next one can run
     this.db.exec("BEGIN IMMEDIATE");
+    this.ops = [];
     try {
       const result = fn(new Writer(this));
       if (this.ops.length > 0) {
@@ -147,6 +148,7 @@ export class WallFile {
 
   /** Runs fn as ONE Change: every Change its Wall calls would make joins it. */
   batch<T>(actor: Actor, summary: string, fn: () => T): T {
+    if (this.ops && this.joined) return fn(); // already inside a batch: join it (Wall.arrange inside an ops batch)
     return this.change(actor, summary, () => {
       this.joined = true;
       try {
